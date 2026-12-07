@@ -173,6 +173,19 @@ async function handleExtendedAction(action) {
     await syncOffline();
     return true;
   }
+  if (name === "review-conflict") {
+    modal(
+      "Xác nhận đã xem xét xung đột",
+      "Thao tác cũ không được áp dụng. Nếu cần, hãy nhập lại trên dữ liệu mới nhất.",
+      [{ name: "LyDoXuLy", label: "Lý do xử lý", type: "textarea" }],
+      "Ghi nhận",
+      (values) => api(`/api/offline-conflicts/${encodeURIComponent(arg)}/review`, {
+        method: "POST",
+        body: JSON.stringify(values),
+      }),
+    );
+    return true;
+  }
   if (name === "discard-queue") {
     if (!confirm("Bỏ thao tác đã lưu trên thiết bị này?")) return true;
     saveQueue(queueItems().filter((item) => item.id !== arg));

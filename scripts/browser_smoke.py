@@ -50,6 +50,8 @@ def run():
         assert page.locator("#modal-form [name=KhoaBanGhi]").is_visible()
         assert page.locator("#modal-form [name=NoiDungDeNghi]").is_visible()
         page.get_by_role("button", name="Hủy").click()
+        page.locator("#account-button").click()
+        page.get_by_role("heading", name="Thao tác xung đột cần xem xét").wait_for()
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto(BASE, wait_until="networkidle")
         page.get_by_role("heading", name="Tổng quan điều hành").wait_for()

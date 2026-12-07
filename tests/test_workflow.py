@@ -293,11 +293,35 @@ def test_complete_case_and_controls(clients):
         row["ClientId"] == second_edit["id"] and row["TrangThai"] == "Xung đột"
         for row in ok(canbo.get("/api/offline-sync"))
     )
+    assert chiuy.get("/api/offline-conflicts").status_code == 403
+    assert any(
+        row["ClientId"] == second_edit["id"]
+        for row in ok(canbo.get("/api/offline-conflicts"))
+    )
+    ok(
+        post(
+            canbo,
+            f"/api/offline-conflicts/{second_edit['id']}/review",
+            {"LyDoXuLy": "Đã báo người nhập cập nhật lại"},
+        )
+    )
+    assert (
+        post(
+            canbo,
+            f"/api/offline-conflicts/{second_edit['id']}/review",
+            {"LyDoXuLy": "Lặp"},
+        ).status_code
+        == 409
+    )
+    assert all(
+        row["ClientId"] != second_edit["id"]
+        for row in ok(canbo.get("/api/offline-conflicts"))
+    )
     with connect() as connection:
         rows = (
             connection.cursor()
             .execute(
-                "SELECT ClientId,PhienBanGoc FROM HANGDOIDONGBO WHERE ClientId IN (?,?)",
+                "SELECT ClientId,PhienBanGoc,TrangThai,MaNDXuLy FROM HANGDOIDONGBO WHERE ClientId IN (?,?)",
                 first_edit["id"],
                 second_edit["id"],
             )
@@ -307,6 +331,7 @@ def test_complete_case_and_controls(clients):
         assert all(
             bytes(row.PhienBanGoc) == bytes.fromhex(draft_version) for row in rows
         )
+        assert next(row for row in rows if row.ClientId == second_edit["id"]).MaNDXuLy
     draft_version = next(
         x for x in ok(canbo.get("/api/source-lists")) if x["Id"] == draft
     )["PhienBan"]

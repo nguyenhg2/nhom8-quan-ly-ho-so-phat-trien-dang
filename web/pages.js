@@ -532,6 +532,13 @@ async function renderAccount() {
     "beforeend",
     `<div class="card section-card" style="max-width:680px;margin-top:18px"><h2 style="font-family:Cambria,Georgia,serif;margin:0 0 10px">Hàng đợi khi mất kết nối</h2><p class="small-note">Nội dung được mã hóa trên trình duyệt bằng khóa tạo từ mật khẩu đăng nhập. Hệ thống chỉ tự áp dụng khi kiểm tra lại điều kiện nghiệp vụ thành công.</p><p><strong>${items.length}</strong> thao tác đang chờ hoặc cần xem lại</p><div class="compact-list">${items.map((item) => `<div class="compact-item"><span>${dateTimeText(item.created)} · ${item.status === "conflict" ? "Cần xử lý xung đột" : "Chờ đồng bộ"}<br><small>${esc(item.error || "")}</small></span><button class="button small" data-action="discard-queue:${item.id}">Bỏ</button></div>`).join("")}</div><div style="margin-top:15px">${button("Đồng bộ lại", "sync-queue", "primary")}</div></div>`,
   );
+  if (["canbo", "tochuc"].includes(state.user.MaNhom)) {
+    const conflicts = await api("/api/offline-conflicts");
+    $("#content").insertAdjacentHTML(
+      "beforeend",
+      `<section class="card section-card" style="max-width:680px;margin-top:18px"><h2>Thao tác xung đột cần xem xét</h2><p class="small-note">Xem lại dữ liệu hiện tại trước khi xác nhận. Thao tác cũ sẽ không tự ghi đè.</p><div class="compact-list">${conflicts.map((x) => `<div class="compact-item"><span>${dateTimeText(x.NgayTao)} · ${esc(x.TenDangNhap)} · ${esc(x.LoaiTacVu)}<br><small>${esc(x.Loi || "")}</small></span>${button("Đã xem xét", `review-conflict:${x.ClientId}`)}</div>`).join("") || `<p class="small-note">Không có xung đột cần xử lý.</p>`}</div></section>`,
+    );
+  }
 }
 
 async function renderPlans() {

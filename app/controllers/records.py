@@ -539,6 +539,52 @@ def offline_sync_history(user: dict = Depends(session)):
         )
 
 
+@router.get("/api/offline-conflicts")
+def offline_conflicts(user: dict = Depends(session)):
+    role(user, "canbo", "tochuc")
+    scope = " AND u.PhamViDonVi=?" if user["MaNhom"] == "canbo" else ""
+    params = [user["PhamViDonVi"]] if scope else []
+    with connect() as connection:
+        return all_rows(
+            connection.cursor().execute(
+                "SELECT TOP 100 q.ClientId,q.LoaiTacVu,q.Loi,q.NgayTao,u.TenDangNhap "
+                "FROM HANGDOIDONGBO q JOIN NGUOIDUNG u ON u.Id=q.NguoiDungId "
+                "WHERE q.TrangThai=N'Xung đột'" + scope + " ORDER BY q.Id DESC",
+                *params,
+            )
+        )
+
+
+@router.post("/api/offline-conflicts/{client_id}/review")
+def review_offline_conflict(client_id: str, data: dict, user: dict = Depends(csrf)):
+    role(user, "canbo", "tochuc")
+    reason = str(data.get("LyDoXuLy", "")).strip()
+    if not reason or len(reason) > 500:
+        fail("Cần lý do xử lý tối đa 500 ký tự")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        conflict = one_row(
+            cursor.execute(
+                "SELECT q.TrangThai,u.PhamViDonVi FROM HANGDOIDONGBO q WITH (UPDLOCK) "
+                "JOIN NGUOIDUNG u ON u.Id=q.NguoiDungId WHERE q.ClientId=?",
+                client_id,
+            )
+        )
+        if not conflict or (
+            user["MaNhom"] == "canbo" and conflict["PhamViDonVi"] != user["PhamViDonVi"]
+        ):
+            fail("Không tìm thấy xung đột trong phạm vi quản lý", 404)
+        if conflict["TrangThai"] != "Xung đột":
+            fail("Thao tác này đã được xem xét", 409)
+        cursor.execute(
+            "UPDATE HANGDOIDONGBO SET TrangThai=N'Đã xem xét',MaNDXuLy=? WHERE ClientId=?",
+            user["Id"],
+            client_id,
+        )
+        audit(cursor, user, "SYNC_REVIEW", "HANGDOIDONGBO", client_id, reason)
+    return {"ok": True}
+
+
 RESOLUTION_FIELDS = (
     "SoNQ,NgayHop,TongSo,CoMat,TanThanh,TyLeTanThanh,TrangThaiDuyet,TepDinhKem"
 )
