@@ -204,7 +204,7 @@ async function renderStudents() {
         : "",
     ) +
     table(
-      ["Mã", "Họ tên", "Đơn vị", "Lớp", "Khóa", "Trạng thái"],
+      ["Mã", "Họ tên", "Đơn vị", "Lớp", "Khóa", "Trạng thái", ""],
       rows.map((x) => [
         `<a class="row-link" href="#" data-case="${esc(x.MaHV)}">${esc(x.MaHV)}</a>`,
         esc(x.HoTen),
@@ -212,12 +212,16 @@ async function renderStudents() {
         esc(x.Lop),
         esc(x.KhoaHoc),
         pill(x.TrangThai),
+        state.user.MaNhom === "canbo"
+          ? button("Sửa", `edit-student:${x.MaHV}`) + button("Xóa", `delete-student:${x.MaHV}`)
+          : "",
       ]),
     );
 }
 
 async function renderMembers() {
   const rows = await api("/api/members");
+  state.cache.members = rows;
   $("#content").innerHTML =
     heading(
       "Danh mục đảng viên",
@@ -227,13 +231,16 @@ async function renderMembers() {
         : "",
     ) +
     table(
-      ["Mã đảng viên", "Họ tên", "Đơn vị", "Trạng thái", "Ngày chính thức"],
+      ["Mã đảng viên", "Họ tên", "Đơn vị", "Trạng thái", "Ngày chính thức", ""],
       rows.map((x) => [
         esc(x.MaDV),
         esc(x.HoTen),
         esc(x.DonVi),
         pill(x.TrangThai),
         dateText(x.NgayChinhThuc),
+        state.user.MaNhom === "chiuy"
+          ? button("Sửa", `edit-member:${x.MaDV}`) + button("Xóa", `delete-member:${x.MaDV}`)
+          : "",
       ]),
     );
 }
@@ -632,7 +639,7 @@ async function renderSources() {
         state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
           ? `<button class="button small" data-action="approve-source:${x.Id}">Xét duyệt</button>`
           : state.user.MaNhom === "canbo" && x.TrangThaiDuyet !== 3
-            ? `<button class="button small" data-action="edit-source:${x.Id}">Điều chỉnh</button>`
+            ? `<button class="button small" data-action="edit-source:${x.Id}">Điều chỉnh</button><button class="button small" data-action="delete-source:${x.Id}">Xóa</button>`
             : "",
       ]),
     );

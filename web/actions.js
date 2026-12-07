@@ -133,6 +133,18 @@ async function handleExtendedAction(action) {
     );
     return true;
   }
+  if (name === "delete-source") {
+    const source = (state.cache.sources || []).find((x) => String(x.Id) === arg);
+    if (!source) throw new Error("Không tìm thấy danh sách nguồn");
+    if (!confirm("Xóa danh sách nguồn chưa duyệt này?")) return true;
+    await api(`/api/source-lists/${source.Id}`, {
+      method: "DELETE",
+      body: JSON.stringify({ PhienBan: source.PhienBan }),
+    });
+    notify("Đã xóa danh sách nguồn");
+    await renderPage();
+    return true;
+  }
   if (name === "print-report") {
     window.print();
     return true;
@@ -347,6 +359,36 @@ async function handleAction(action) {
       ],
       "/api/students",
     );
+  if (name === "edit-student" || name === "edit-member") {
+    const member = name === "edit-member";
+    const record = (state.cache[member ? "members" : "students"] || []).find(
+      (item) => item[member ? "MaDV" : "MaHV"] === arg,
+    );
+    if (!record) throw new Error("Không tìm thấy bản ghi; hãy tải lại trang");
+    return simpleForm(
+      member ? "Sửa đảng viên" : "Sửa học viên",
+      [
+        { name: "HoTen", label: "Họ tên", value: record.HoTen },
+        ...(!member
+          ? [
+              { name: "Lop", label: "Lớp", value: record.Lop, required: false },
+              { name: "KhoaHoc", label: "Khóa", value: record.KhoaHoc, required: false },
+            ]
+          : []),
+      ],
+      `/api/${member ? "members" : "students"}/${encodeURIComponent(arg)}`,
+      "PATCH",
+    );
+  }
+  if (name === "delete-student" || name === "delete-member") {
+    if (!confirm("Xóa bản ghi này khỏi danh mục?")) return;
+    const member = name === "delete-member";
+    await api(`/api/${member ? "members" : "students"}/${encodeURIComponent(arg)}`, {
+      method: "DELETE",
+    });
+    notify("Đã xóa bản ghi");
+    return renderPage();
+  }
   if (name === "approve-source") return openStep("1.3", { DsNguonId: arg });
   if (name === "candidates") {
     const year = prompt("Năm học cần rà soát", currentSchoolYear());

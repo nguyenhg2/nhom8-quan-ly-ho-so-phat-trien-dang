@@ -6,6 +6,7 @@ import json
 import re
 import uuid
 from datetime import date
+import pyodbc
 from fastapi import Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from ..repositories.biodata import read_biodata
@@ -85,6 +86,20 @@ def edit_student(code: str, data: dict, user: dict = Depends(csrf)):
     return {"ok": True}
 
 
+@router.delete("/api/students/{code}")
+def delete_student(code: str, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    try:
+        with transaction() as connection:
+            cursor = connection.cursor()
+            student_row(cursor, code, user)
+            cursor.execute("DELETE HOCVIEN WHERE MaHV=?", code)
+            audit(cursor, user, "DELETE", "HOCVIEN", code)
+    except pyodbc.IntegrityError:
+        fail("Học viên đã có dữ liệu liên quan; không thể xóa", 409)
+    return {"ok": True}
+
+
 @router.get("/api/members")
 def members(user: dict = Depends(session)):
     role(user, "canbo", "chiuy", "tochuc")
@@ -148,6 +163,30 @@ def edit_member(code: str, data: dict, user: dict = Depends(csrf)):
         if cursor.rowcount != 1:
             fail("Không tìm thấy đảng viên trong đơn vị", 404)
         audit(cursor, user, "UPDATE", "DANGVIEN", code)
+    return {"ok": True}
+
+
+@router.delete("/api/members/{code}")
+def delete_member(code: str, user: dict = Depends(csrf)):
+    role(user, "chiuy")
+    try:
+        with transaction() as connection:
+            cursor = connection.cursor()
+            member = one_row(
+                cursor.execute(
+                    "SELECT MaHV FROM DANGVIEN WHERE MaDV=? AND DonVi=?",
+                    code,
+                    user["PhamViDonVi"],
+                )
+            )
+            if not member:
+                fail("Không tìm thấy đảng viên trong đơn vị", 404)
+            if member["MaHV"]:
+                fail("Đảng viên đã gắn hồ sơ kết nạp; không thể xóa", 409)
+            cursor.execute("DELETE DANGVIEN WHERE MaDV=?", code)
+            audit(cursor, user, "DELETE", "DANGVIEN", code)
+    except pyodbc.IntegrityError:
+        fail("Đảng viên đã được ghi trong hồ sơ; không thể xóa", 409)
     return {"ok": True}
 
 
@@ -305,6 +344,36 @@ def edit_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
             cursor, user, "UPDATE", "DSNGUON", str(identity), f"{len(codes)} học viên"
         )
     return {"ok": True, "count": len(codes)}
+
+
+@router.delete("/api/source-lists/{identity}")
+def delete_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    version = data.get("PhienBan")
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9a-f]{16}", version):
+        fail("Thiếu phiên bản danh sách")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        source = one_row(
+            cursor.execute(
+                "SELECT DonVi,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK,HOLDLOCK) WHERE Id=?",
+                identity,
+            )
+        )
+        if not source or source["DonVi"] != user["PhamViDonVi"]:
+            fail("Không tìm thấy danh sách trong đơn vị", 404)
+        if source["TrangThaiDuyet"] == 3:
+            fail("Danh sách đã duyệt không thể xóa", 409)
+        if source["PhienBan"] != version:
+            fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
+        cursor.execute("DELETE CT_DSNGUON WHERE DsNguonId=?", identity)
+        cursor.execute(
+            "DELETE DSNGUON WHERE Id=? AND PhienBan=?", identity, bytes.fromhex(version)
+        )
+        if cursor.rowcount != 1:
+            fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
+        audit(cursor, user, "DELETE", "DSNGUON", str(identity))
+    return {"ok": True}
 
 
 @router.get("/api/candidates")

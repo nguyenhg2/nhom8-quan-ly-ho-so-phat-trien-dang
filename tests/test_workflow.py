@@ -54,6 +54,12 @@ def patch(client, path, data=None):
     return client.patch(path, json=data or {}, headers={"X-CSRF-Token": client.csrf})
 
 
+def delete(client, path, data=None):
+    return client.request(
+        "DELETE", path, json=data, headers={"X-CSRF-Token": client.csrf}
+    )
+
+
 def upload(client, student="HV000007"):
     result = client.post(
         "/api/files",
@@ -81,6 +87,28 @@ def test_complete_case_and_controls(clients):
         clients[key] for key in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
     )
     target = "HV000007"  # synthetic student in Đại đội 1
+    ok(post(canbo, "/api/students", {"MaHV": "HVTEST001", "HoTen": "Học viên thử"}))
+    ok(patch(canbo, "/api/students/HVTEST001", {"HoTen": "Học viên đã sửa"}))
+    assert delete(chiuy, "/api/students/HVTEST001").status_code == 403
+    assert delete(canbo, "/api/students/HV000002").status_code == 403
+    ok(delete(canbo, "/api/students/HVTEST001"))
+    assert delete(canbo, f"/api/students/{target}").status_code == 409
+    ok(
+        post(
+            chiuy,
+            "/api/members",
+            {
+                "MaDV": "DVTEST001",
+                "HoTen": "Đảng viên thử",
+                "NgayChinhThuc": "2024-01-01",
+                "NgayBatDauCungHoc": "2024-01-01",
+            },
+        )
+    )
+    ok(patch(chiuy, "/api/members/DVTEST001", {"HoTen": "Đảng viên đã sửa"}))
+    assert delete(canbo, "/api/members/DVTEST001").status_code == 403
+    assert delete(chiuy, "/api/members/DV002").status_code == 404
+    ok(delete(chiuy, "/api/members/DVTEST001"))
     assert (
         post(
             chiuy,
@@ -214,6 +242,42 @@ def test_complete_case_and_controls(clients):
     new_version = next(
         x for x in ok(canbo.get("/api/source-lists")) if x["Id"] == source
     )["PhienBan"]
+    assert (
+        delete(
+            canbo, f"/api/source-lists/{source}", {"PhienBan": new_version}
+        ).status_code
+        == 409
+    )
+    draft = ok(
+        post(
+            canbo,
+            "/api/actions/1.2",
+            {
+                "TenDot": "Đợt nháp",
+                "DonVi": "Đại đội 1",
+                "NamHoc": "2024-2025",
+                "NgayLap": "2024-09-02",
+                "MaHVList": target,
+            },
+        )
+    )["list_id"]
+    draft_version = next(
+        x for x in ok(canbo.get("/api/source-lists")) if x["Id"] == draft
+    )["PhienBan"]
+    assert (
+        delete(
+            chiuy, f"/api/source-lists/{draft}", {"PhienBan": draft_version}
+        ).status_code
+        == 403
+    )
+    assert (
+        delete(
+            canbo, f"/api/source-lists/{draft}", {"PhienBan": new_version}
+        ).status_code
+        == 409
+    )
+    ok(delete(canbo, f"/api/source-lists/{draft}", {"PhienBan": draft_version}))
+    assert all(x["Id"] != draft for x in ok(canbo.get("/api/source-lists")))
     assert (
         patch(
             canbo,
@@ -896,6 +960,7 @@ def test_complete_case_and_controls(clients):
     ok(patch(admin, "/api/permissions/canbo/1.1", {"granted": True}))
     assert hocvien.get(f"/api/cases/{target}").status_code == 403
     assert admin.get(f"/api/cases/{target}").status_code == 403
+    assert delete(chiuy, "/api/members/DV001").status_code == 409
 
 
 def test_bad_login_locks_account(clients):
