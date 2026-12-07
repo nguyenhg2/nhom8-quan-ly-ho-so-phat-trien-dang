@@ -1575,3 +1575,37 @@ def test_encrypted_backup_restores(clients):
         path.unlink(missing_ok=True)
         if log_path:
             log_path.unlink(missing_ok=True)
+
+
+def test_demo_cases_cover_stages(clients):
+    from app.repositories.demo_cases import seed_demo_cases
+
+    assert seed_demo_cases() == {"created": 4}
+    assert seed_demo_cases() == {"created": 0}
+    cases = {
+        item["MaHV"]: item["TienTrinh"]
+        for item in ok(clients["tochuc"].get("/api/cases"))
+    }
+    assert cases["HVDEMO01"] == "Trong nguồn"
+    assert cases["HVDEMO02"] == "Đang thẩm tra"
+    assert cases["HVDEMO03"] == "Đảng viên dự bị"
+    assert cases["HVDEMO04"] == "Đảng viên chính thức"
+    detail = ok(clients["tochuc"].get("/api/cases/HVDEMO04"))
+    assert detail["verification_details"][0]["NoiDung"] == "Xác minh thân nhân giả lập"
+    assert detail["biodata"]["LichSuBanThan"] == "Thông tin giả lập"
+    assert detail["decisions"][-1]["Loai"] == "Chính thức"
+    code = "HVDEMO04"
+    sheet = detail["steps"]["PHIEUXACMINH"][0]["Id"]
+    path = f"/api/cases/{code}/documents/PHIEUXACMINH/{sheet}/print"
+    printed = clients["tochuc"].get(path)
+    assert printed.status_code == 200 and "Xác minh thân nhân giả lập" in printed.text
+    assert "Xác minh thân nhân giả lập" not in clients["chiuy"].get(path).text
+    assert clients["canbo"].get(path).status_code == 404
+    assert clients["hocvien"].get(path).status_code == 403
+    decision = detail["decisions"][-1]["Id"]
+    assert (
+        clients["tochuc"]
+        .get(f"/api/cases/{code}/documents/QUYETDINH/{decision}/print")
+        .status_code
+        == 200
+    )

@@ -14,6 +14,14 @@ py -3.13 -m venv .venv
 
 Mở `http://127.0.0.1:8000`. Lần chạy đầu tạo CSDL `HTTT_PhatTrienDang_Nhom8`, chạy các migration, tạo khóa mã hóa và dữ liệu mẫu. Nếu SQL Server ở máy khác, đặt `HTTT_SQL_SERVER` trong `.env`; cũng có thể đặt `HTTT_DB_NAME` và `HTTT_ODBC_DRIVER`. Kết nối dùng Windows Integrated Authentication. `.env` chứa khóa bí mật được tạo tự động; cần giữ riêng tư và sao lưu an toàn cùng CSDL. Không dùng tài khoản quản trị SQL Server cho triển khai thật.
 
+Để thêm bốn hồ sơ giả lập ở các giai đoạn nguồn, thẩm tra, dự bị và chính thức, chạy một lần sau khi ứng dụng khởi tạo CSDL:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.seed_demo_cases
+```
+
+Lệnh có thể chạy lại mà không nhân đôi dữ liệu; chỉ nhận CSDL có tài khoản và học viên mẫu của bản demo.
+
 | Vai trò | Tài khoản mẫu |
 |---|---|
 | Cán bộ quản lý học viên | `canbo1` |
@@ -30,7 +38,7 @@ Mật khẩu mẫu chung: `Demo@12345`. Đổi ngay sau khi đăng nhập. Các 
 - Danh mục học viên và đảng viên có thêm, sửa, xóa bản ghi chưa gắn hồ sơ; danh sách nguồn được sửa/xóa trước khi duyệt và kiểm tra phiên bản để tránh ghi đè; nhập học viên và kết quả học tập theo lô CSV, báo lỗi từng dòng; tiêu chí gợi ý nguồn gồm điểm trung bình, năng lực chỉ huy, xếp loại rèn luyện và thời hạn kỷ luật; kế hoạch, mốc theo học viên, độ lệch thực tế; cảnh báo hạn 60/30 ngày làm việc và 12 tháng dự bị có nút xác nhận đã xem, lưu người xử lý. Trạng thái hồ sơ được suy ra từ các bản ghi nghiệp vụ.
 - Phân quyền theo vai trò và đơn vị; học viên chỉ xem hồ sơ của mình; khóa nghị quyết đã duyệt bằng trigger; kiểm phiếu ít nhất 2/3 **tổng** đảng viên chính thức; mã hóa AES-256 trường lý lịch, nội dung xác minh thân nhân và hình thức kỷ luật trong SQL Server (cán bộ tổ chức được xem bản giải mã); nhật ký thao tác có chuỗi băm, lịch sử đăng nhập, giám sát truy cập bất thường.
 - Hàng đợi thao tác khi mất mạng được mã hóa AES-GCM trong trình duyệt. Sửa danh sách nguồn ngoại tuyến gửi kèm phiên bản gốc để phát hiện hai máy sửa cùng một danh sách; đồng bộ có mã chống gửi lặp. Cán bộ xem xung đột theo đơn vị trên trang tài khoản, ghi lý do xác nhận đã xem xét; thao tác cũ không tự ghi đè. Sao lưu đầy đủ dùng AES-GCM, SHA-256, `RESTORE VERIFYONLY`, phục hồi thử vào CSDL tạm và `DBCC CHECKDB`.
-- Báo cáo lưu trong CSDL, in qua trình duyệt, xuất CSV báo cáo, danh sách kết nạp và số liệu giả danh. Chi tiết hồ sơ hiện các văn bản nghiệp vụ được phép xem và có thể in bản tổng hợp; học viên không thấy ý kiến nội bộ. Yêu cầu điều chỉnh chỉ rõ bảng, khóa bản ghi, trường và giá trị mới; người xử lý khác người gửi, bắt buộc ghi lý do. Chấp thuận sẽ cập nhật bản ghi và mã kiểm tra trong một giao tác, ghi nhật ký, còn nghị quyết tiếp tục bị khóa khi sửa trực tiếp.
+- Báo cáo lưu trong CSDL, in qua trình duyệt, xuất CSV báo cáo, danh sách kết nạp và số liệu giả danh. Chi tiết hồ sơ hiện các văn bản nghiệp vụ được phép xem; có thể in bản tổng hợp hoặc từng văn bản với đúng quyền xem và trường nhạy cảm được che. Học viên không thấy ý kiến nội bộ. Yêu cầu điều chỉnh chỉ rõ bảng, khóa bản ghi, trường và giá trị mới; người xử lý khác người gửi, bắt buộc ghi lý do. Chấp thuận sẽ cập nhật bản ghi và mã kiểm tra trong một giao tác, ghi nhật ký, còn nghị quyết tiếp tục bị khóa khi sửa trực tiếp.
 - Cảnh báo `THIEU_HS` và `LECH_KH` dẫn tới phiếu thu thập bổ sung. Cán bộ ghi số văn bản đã ký, hạn trả lời, in phiếu để chuyển qua quy trình giấy và liên kết kết quả đã nhập ở bước 1.1 hoặc 2.1. CSDL dùng lại `YEUCAUDIEUCHINH`, phân biệt yêu cầu điều chỉnh với yêu cầu thu thập; phạm vi đơn vị và bản ghi kết quả được kiểm tra trên máy chủ.
 - Cán bộ tổ chức ghi nhận hồ sơ không kết nạp kèm ngày kết thúc và lý do. Tác vụ `retention` xóa trường lý lịch, xác minh và kỷ luật nhạy cảm sau 24 tháng; ghi nhật ký, bỏ qua hồ sơ đã kết nạp và không xóa lặp.
 - SQL Server có view `V_TIENTRINH_HOSO`, `V_LECH_KEHOACH` và `V_TONGHOP_NGUON` để các màn hình dùng chung cách tính tiến trình, độ lệch kế hoạch và chỉ số nguồn. `SCHEMA_MIGRATIONS` ghi từng bản nâng cấp đã áp dụng; bản cũ không bị chạy lại mỗi lần khởi động.

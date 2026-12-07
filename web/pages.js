@@ -101,6 +101,11 @@ async function renderCase() {
       `<section class="card section-card" style="margin-top:18px"><h2>Thông tin kỷ luật</h2>${discipline.map((x) => `<div class="kv"><span>${esc(x.NamHoc)} · HK ${esc(x.HocKy)}</span><strong>${esc(x.HinhThucKyLuat)}</strong></div>`).join("")}</section>`,
     );
   $("#content").insertAdjacentHTML("beforeend", renderCaseDocuments(item));
+  if (item.decisions.length)
+    $("#content").insertAdjacentHTML(
+      "beforeend",
+      `<section class="card section-card" style="margin-top:18px"><h2>Bản in quyết định</h2>${item.decisions.map((x) => `<p><a class="row-link" target="_blank" rel="noopener" href="/api/cases/${encodeURIComponent(state.selectedCase)}/documents/QUYETDINH/${x.Id}/print">${esc(x.Loai)} · ${esc(x.SoQD)}</a></p>`).join("")}</section>`,
+    );
 }
 
 const caseFieldLabels = {
@@ -160,7 +165,8 @@ function renderCaseDocuments(item) {
         record.TepDinhKem && state.user.MaNhom !== "hocvien"
           ? `<p><a class="row-link" href="/api/files/${encodeURIComponent(record.TepDinhKem)}" target="_blank" rel="noopener">Mở tệp đính kèm</a></p>`
           : "";
-      return `<section class="card section-card" style="margin-top:18px"><h2>${esc(title)}</h2>${fields}${file}</section>`;
+      const printUrl = `/api/cases/${encodeURIComponent(state.selectedCase)}/documents/${tableName}/${record.Id}/print`;
+      return `<section class="card section-card" style="margin-top:18px"><h2>${esc(title)}</h2>${fields}${file}<p><a class="row-link" href="${printUrl}" target="_blank" rel="noopener">In văn bản</a></p></section>`;
     }),
   );
   return cards.length
