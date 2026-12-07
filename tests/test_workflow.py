@@ -1238,6 +1238,47 @@ def test_complete_case_and_controls(clients):
     assert delete(chiuy, "/api/members/DV001").status_code == 409
 
 
+def test_bulk_student_import(clients):
+    canbo = clients["canbo"]
+    rows = [
+        {
+            "MaHV": "HVCSV001",
+            "HoTen": "Học viên nhập CSV",
+            "Lop": "L1",
+            "KhoaHoc": "2026",
+            "NgaySinh": "2005-01-01",
+        },
+        {"MaHV": "HVCSV001", "HoTen": "Trùng mã"},
+        {"MaHV": "HVCSV002", "HoTen": "Ngoài đơn vị", "DonVi": "Đơn vị khác"},
+        {"MaHV": "HVCSV003", "HoTen": "Sai ngày", "NgaySinh": "không hợp lệ"},
+    ]
+    assert (
+        post(clients["hocvien"], "/api/students/bulk", {"rows": rows}).status_code
+        == 403
+    )
+    result = ok(post(canbo, "/api/students/bulk", {"rows": rows}))
+    assert result["saved"] == 1
+    assert [error["row"] for error in result["errors"]] == [2, 3, 4]
+    with connect() as connection:
+        record = (
+            connection.cursor()
+            .execute(
+                "SELECT h.HoTen,h.DonVi,h.Lop,h.KhoaHoc FROM HOCVIEN h WHERE MaHV=N'HVCSV001'"
+            )
+            .fetchone()
+        )
+        unit = (
+            connection.cursor()
+            .execute("SELECT PhamViDonVi FROM NGUOIDUNG WHERE TenDangNhap=N'canbo1'")
+            .fetchval()
+        )
+    assert tuple(record) == ("Học viên nhập CSV", unit, "L1", "2026")
+    assert (
+        ok(post(canbo, "/api/students/bulk", {"rows": rows[:1]}))["errors"][0]["row"]
+        == 1
+    )
+
+
 def test_bad_login_locks_account(clients):
     admin = clients["quantri"]
     ok(

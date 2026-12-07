@@ -28,6 +28,14 @@ def run():
         page.screenshot(path=str(output / "desktop.png"), full_page=True)
         page.locator(".nav-link[data-page=students]").click()
         page.get_by_role("heading", name="Danh mục học viên").wait_for()
+        page.get_by_role("button", name="Nhập học viên CSV").click()
+        assert page.locator("#modal-form [name=csv]").is_visible()
+        page.locator("#modal-form [name=csv]").set_input_files({
+            "name": "students.csv", "mimeType": "text/csv", "buffer": b"MaHV,HoTen\nx,Invalid student",
+        })
+        page.get_by_role("button", name="Nhập dữ liệu").click()
+        page.locator("#modal-form").wait_for(state="detached")
+        assert "Đã lưu 0 học viên; lỗi ở dòng 1" in page.locator("#toast").inner_text()
         page.locator('[data-action="edit-student:HV000001"]').click()
         assert page.locator("#modal-form [name=HoTen]").input_value()
         page.get_by_role("button", name="Hủy").click()

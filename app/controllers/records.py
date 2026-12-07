@@ -66,6 +66,86 @@ def create_student(data: dict, user: dict = Depends(csrf)):
     return {"ok": True, "MaHV": code}
 
 
+@router.post("/api/students/bulk")
+def bulk_students(data: dict, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    records = data.get("rows")
+    if not isinstance(records, list) or not 1 <= len(records) <= 1000:
+        fail("Tệp cần từ 1 đến 1.000 dòng")
+    prepared, errors, seen = [], [], set()
+    with transaction() as connection:
+        cursor = connection.cursor()
+        for number, item in enumerate(records, 1):
+            try:
+                if not isinstance(item, dict):
+                    raise TypeError
+                code = str(item["MaHV"]).strip()
+                name = str(item["HoTen"]).strip()
+                unit = str(item.get("DonVi") or user["PhamViDonVi"]).strip()
+                school_class = str(item.get("Lop") or "").strip() or None
+                year = str(item.get("KhoaHoc") or "").strip() or None
+                email = str(item.get("Email") or "").strip() or None
+                birthday = (
+                    date.fromisoformat(item["NgaySinh"])
+                    if item.get("NgaySinh")
+                    else None
+                )
+                if (
+                    not re.fullmatch(r"[A-Z0-9-]{3,20}", code)
+                    or not name
+                    or len(name) > 100
+                    or unit != user["PhamViDonVi"]
+                    or school_class
+                    and len(school_class) > 40
+                    or year
+                    and len(year) > 20
+                    or email
+                    and (len(email) > 150 or "@" not in email)
+                    or birthday
+                    and birthday > date.today()
+                    or code in seen
+                    or cursor.execute(
+                        "SELECT 1 FROM HOCVIEN WITH(UPDLOCK,HOLDLOCK) WHERE MaHV=?",
+                        code,
+                    ).fetchone()
+                ):
+                    raise ValueError
+                prepared.append(
+                    (
+                        code,
+                        name,
+                        user["PhamViDonVi"],
+                        school_class,
+                        year,
+                        birthday,
+                        email,
+                    )
+                )
+                seen.add(code)
+            except (KeyError, TypeError, ValueError):
+                errors.append(
+                    {
+                        "row": number,
+                        "MaHV": item.get("MaHV", "") if isinstance(item, dict) else "",
+                        "error": "Dữ liệu sai hoặc mã học viên đã tồn tại",
+                    }
+                )
+        if prepared:
+            cursor.executemany(
+                "INSERT HOCVIEN(MaHV,HoTen,DonVi,Lop,KhoaHoc,NgaySinh,Email) VALUES(?,?,?,?,?,?,?)",
+                prepared,
+            )
+        audit(
+            cursor,
+            user,
+            "BULK_STUDENTS",
+            "HOCVIEN",
+            str(len(prepared)),
+            f"{len(errors)} dòng lỗi",
+        )
+    return {"saved": len(prepared), "errors": errors}
+
+
 @router.patch("/api/students/{code}")
 def edit_student(code: str, data: dict, user: dict = Depends(csrf)):
     role(user, "canbo")

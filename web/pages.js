@@ -290,6 +290,7 @@ async function renderStudents() {
       "Thông tin cơ bản theo đơn vị; dữ liệu minh họa dùng để kiểm thử hệ thống.",
       state.user.MaNhom === "canbo"
         ? button("Thêm học viên", "new-student", "primary") +
+            button("Nhập học viên CSV", "bulk-students") +
             button("Nhập kết quả CSV", "bulk-results")
         : "",
     ) +

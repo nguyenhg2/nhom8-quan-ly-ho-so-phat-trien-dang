@@ -1,4 +1,7 @@
-function parseCsv(text) {
+function parseCsv(
+  text,
+  required = ["MaHV", "NamHoc", "HocKy", "DiemTB", "XepLoaiHT", "XepLoaiRL"],
+) {
   const lines = text
     .replace(/^\uFEFF/, "")
     .split(/\r?\n/)
@@ -26,18 +29,8 @@ function parseCsv(text) {
     return cells;
   };
   const headers = parse(lines[0]);
-  const required = [
-    "MaHV",
-    "NamHoc",
-    "HocKy",
-    "DiemTB",
-    "XepLoaiHT",
-    "XepLoaiRL",
-  ];
   if (!required.every((name) => headers.includes(name)))
-    throw new Error(
-      "CSV cần cột MaHV, NamHoc, HocKy, DiemTB, XepLoaiHT, XepLoaiRL",
-    );
+    throw new Error(`CSV cần cột ${required.join(", ")}`);
   return lines
     .slice(1)
     .map((line) =>
@@ -89,6 +82,33 @@ async function handleExtendedAction(action) {
     );
     return true;
   }
+  if (name === "bulk-students") {
+    modal(
+      "Nhập học viên theo lô",
+      "CSV UTF-8, tối đa 1.000 dòng. Cột bắt buộc: MaHV, HoTen; có thể thêm DonVi, Lop, KhoaHoc, NgaySinh, Email. Chỉ nhập học viên thuộc đơn vị của bạn.",
+      [
+        {
+          name: "csv",
+          label: "Tệp CSV",
+          type: "file",
+          accept: ".csv,text/csv",
+        },
+      ],
+      "Nhập dữ liệu",
+      async (values) => {
+        const rows = parseCsv(await values.csv.text(), ["MaHV", "HoTen"]);
+        const result = await api("/api/students/bulk", {
+          method: "POST",
+          body: JSON.stringify({ rows }),
+        });
+        return {
+          message: `Đã lưu ${result.saved} học viên${result.errors.length ? `; lỗi ở dòng ${result.errors.map((x) => x.row).join(", ")}` : ""}`,
+          warning: !!result.errors.length,
+        };
+      },
+    );
+    return true;
+  }
   if (name === "bulk-results") {
     modal(
       "Nhập kết quả học tập theo lô",
@@ -108,12 +128,10 @@ async function handleExtendedAction(action) {
           method: "POST",
           body: JSON.stringify({ rows: records }),
         });
-        if (result.errors.length)
-          notify(
-            `Đã lưu ${result.saved} dòng; lỗi ở dòng ${result.errors.map((x) => x.row).join(", ")}`,
-            true,
-          );
-        else notify(`Đã lưu ${result.saved} dòng`);
+        return {
+          message: `Đã lưu ${result.saved} dòng${result.errors.length ? `; lỗi ở dòng ${result.errors.map((x) => x.row).join(", ")}` : ""}`,
+          warning: !!result.errors.length,
+        };
       },
     );
     return true;
@@ -367,7 +385,8 @@ function modal(title, subtitle, fields, submit, onSubmit) {
       notify(
         result?.queued
           ? "Đã mã hóa vào hàng đợi; sẽ đồng bộ khi có mạng"
-          : "Đã lưu thành công",
+          : result?.message || "Đã lưu thành công",
+        !!result?.warning,
       );
       if (!result?.queued) await renderPage();
     } catch (error) {
