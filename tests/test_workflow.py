@@ -1686,6 +1686,37 @@ def test_demo_cases_cover_stages(clients):
         .status_code
         == 200
     )
+    from app.services.security import password_hash
+
+    with connect() as connection:
+        connection.cursor().execute(
+            "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) "
+            "VALUES(N'demo_student',?,N'hocvien',N'Học viên minh họa 4',N'Đại đội 1',?)",
+            password_hash("DemoStudent@12345"),
+            code,
+        )
+    student = TestClient(app)
+    try:
+        assert (
+            student.post(
+                "/api/login",
+                json={"username": "demo_student", "password": "DemoStudent@12345"},
+            ).status_code
+            == 200
+        )
+        bio_id = detail["steps"]["LYLICH"][0]["Id"]
+        bio_print = student.get(f"/api/cases/{code}/documents/LYLICH/{bio_id}/print")
+        assert bio_print.status_code == 200
+        assert "Thông tin giả lập" not in bio_print.text and "••••••" in bio_print.text
+        assert student.get(path).status_code == 404
+        assert (
+            student.get(
+                f"/api/cases/{code}/documents/QUYETDINH/{decision}/print"
+            ).status_code
+            == 200
+        )
+    finally:
+        student.close()
 
 
 def test_case_search_reaches_beyond_first_200(clients):
