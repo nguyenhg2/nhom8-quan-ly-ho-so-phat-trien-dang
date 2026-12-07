@@ -30,9 +30,13 @@ def run():
         page.get_by_role("heading", name="Danh mục học viên").wait_for()
         page.get_by_role("button", name="Nhập học viên CSV").click()
         assert page.locator("#modal-form [name=csv]").is_visible()
-        page.locator("#modal-form [name=csv]").set_input_files({
-            "name": "students.csv", "mimeType": "text/csv", "buffer": b"MaHV,HoTen\nx,Invalid student",
-        })
+        page.locator("#modal-form [name=csv]").set_input_files(
+            {
+                "name": "students.csv",
+                "mimeType": "text/csv",
+                "buffer": b"MaHV,HoTen\nx,Invalid student",
+            }
+        )
         page.get_by_role("button", name="Nhập dữ liệu").click()
         page.locator("#modal-form").wait_for(state="detached")
         assert "Đã lưu 0 học viên; lỗi ở dòng 1" in page.locator("#toast").inner_text()
@@ -41,7 +45,13 @@ def run():
         page.get_by_role("button", name="Hủy").click()
         page.locator(".nav-link[data-page=cases]").click()
         page.get_by_role("heading", name="Hồ sơ học viên").wait_for()
-        page.locator("#case-search").fill("HV000001")
+        with page.expect_response(
+            lambda response: "/api/cases?q=HV000001" in response.url
+        ):
+            page.locator("#case-search").fill("HV000001")
+        page.wait_for_function(
+            "document.querySelectorAll('#case-table tbody tr').length === 1"
+        )
         assert page.locator("#case-table tbody tr").count() == 1
         page.get_by_role("button", name="Xem hồ sơ").click()
         page.get_by_role("heading", name="Chi tiết hồ sơ").wait_for()
@@ -109,6 +119,9 @@ def run():
         organizer.locator(".nav-link[data-page=cases]").click()
         organizer.get_by_role("heading", name="Hồ sơ học viên").wait_for()
         organizer.locator("#case-search").fill("HV000001")
+        organizer.wait_for_function(
+            "document.querySelectorAll('#case-table tbody tr').length === 1"
+        )
         organizer.get_by_role("button", name="Xem hồ sơ").click()
         organizer.get_by_role("button", name="Ghi nhận không kết nạp").click()
         assert organizer.locator("#modal-form [name=NgayKetThuc]").is_visible()

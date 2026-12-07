@@ -1686,3 +1686,15 @@ def test_demo_cases_cover_stages(clients):
         .status_code
         == 200
     )
+
+
+def test_case_search_reaches_beyond_first_200(clients):
+    with connect() as connection:
+        connection.cursor().executemany(
+            "INSERT HOCVIEN(MaHV,HoTen,DonVi) VALUES(?,?,N'Đại đội 1')",
+            [(f"ZZZ{i:03d}", f"Học viên tìm kiếm {i}") for i in range(210)],
+        )
+    initial = ok(clients["canbo"].get("/api/cases"))
+    assert len(initial) == 200 and all(row["MaHV"] != "ZZZ209" for row in initial)
+    found = ok(clients["canbo"].get("/api/cases?q=ZZZ209"))
+    assert len(found) == 1 and found[0]["MaHV"] == "ZZZ209"

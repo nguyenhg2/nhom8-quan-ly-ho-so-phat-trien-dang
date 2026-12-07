@@ -777,14 +777,22 @@ document.addEventListener("click", async (event) => {
     }
   }
 });
+let caseSearchTimer;
 document.addEventListener("input", (event) => {
   if (event.target.id === "case-search") {
-    const q = event.target.value.toLocaleLowerCase("vi");
-    fillCaseTable(
-      (state.cache.cases || []).filter((x) =>
-        `${x.MaHV} ${x.HoTen}`.toLocaleLowerCase("vi").includes(q),
-      ),
-    );
+    const q = event.target.value;
+    clearTimeout(caseSearchTimer);
+    caseSearchTimer = setTimeout(async () => {
+      try {
+        const rows = await api(`/api/cases?q=${encodeURIComponent(q)}`);
+        if (state.page === "cases" && $("#case-search")?.value === q) {
+          state.cache.cases = rows;
+          fillCaseTable(rows);
+        }
+      } catch (error) {
+        notify(error.message, true);
+      }
+    }, 250);
   }
 });
 $("#login-form").addEventListener("submit", async (event) => {
