@@ -777,17 +777,25 @@ document.addEventListener("click", async (event) => {
     }
   }
 });
-let caseSearchTimer;
+let searchTimer;
 document.addEventListener("input", (event) => {
-  if (event.target.id === "case-search") {
+  const page =
+    event.target.id === "case-search"
+      ? "cases"
+      : event.target.id === "student-search"
+        ? "students"
+        : null;
+  if (page) {
     const q = event.target.value;
-    clearTimeout(caseSearchTimer);
-    caseSearchTimer = setTimeout(async () => {
+    const inputId = event.target.id;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
       try {
-        const rows = await api(`/api/cases?q=${encodeURIComponent(q)}`);
-        if (state.page === "cases" && $("#case-search")?.value === q) {
-          state.cache.cases = rows;
-          fillCaseTable(rows);
+        const rows = await api(`/api/${page}?q=${encodeURIComponent(q)}`);
+        if (state.page === page && $(`#${inputId}`)?.value === q) {
+          state.cache[page] = rows;
+          if (page === "cases") fillCaseTable(rows);
+          else fillStudentTable(rows);
         }
       } catch (error) {
         notify(error.message, true);

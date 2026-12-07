@@ -300,21 +300,25 @@ async function renderStudents() {
             button("Nhập kết quả CSV", "bulk-results")
         : "",
     ) +
-    table(
-      ["Mã", "Họ tên", "Đơn vị", "Lớp", "Khóa", "Trạng thái", ""],
-      rows.map((x) => [
-        `<a class="row-link" href="#" data-case="${esc(x.MaHV)}">${esc(x.MaHV)}</a>`,
-        esc(x.HoTen),
-        esc(x.DonVi),
-        esc(x.Lop),
-        esc(x.KhoaHoc),
-        pill(x.TrangThai),
-        state.user.MaNhom === "canbo"
-          ? button("Sửa", `edit-student:${x.MaHV}`) +
-            button("Xóa", `delete-student:${x.MaHV}`)
-          : "",
-      ]),
-    );
+    `<div class="filter-bar"><input id="student-search" class="search-input" placeholder="Tìm theo mã hoặc họ tên" aria-label="Tìm học viên"></div><div id="students-table"></div>`;
+  fillStudentTable(rows);
+}
+function fillStudentTable(rows) {
+  $("#students-table").innerHTML = table(
+    ["Mã", "Họ tên", "Đơn vị", "Lớp", "Khóa", "Trạng thái", ""],
+    rows.map((x) => [
+      `<a class="row-link" href="#" data-case="${esc(x.MaHV)}">${esc(x.MaHV)}</a>`,
+      esc(x.HoTen),
+      esc(x.DonVi),
+      esc(x.Lop),
+      esc(x.KhoaHoc),
+      pill(x.TrangThai),
+      state.user.MaNhom === "canbo"
+        ? button("Sửa", `edit-student:${x.MaHV}`) +
+          button("Xóa", `delete-student:${x.MaHV}`)
+        : "",
+    ]),
+  );
 }
 
 async function renderMembers() {

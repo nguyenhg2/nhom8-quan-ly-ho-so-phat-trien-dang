@@ -1698,3 +1698,5 @@ def test_case_search_reaches_beyond_first_200(clients):
     assert len(initial) == 200 and all(row["MaHV"] != "ZZZ209" for row in initial)
     found = ok(clients["canbo"].get("/api/cases?q=ZZZ209"))
     assert len(found) == 1 and found[0]["MaHV"] == "ZZZ209"
+    found_student = ok(clients["canbo"].get("/api/students?q=ZZZ209"))
+    assert len(found_student) == 1 and found_student[0]["MaHV"] == "ZZZ209"

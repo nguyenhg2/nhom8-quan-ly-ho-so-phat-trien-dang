@@ -28,6 +28,13 @@ def run():
         page.screenshot(path=str(output / "desktop.png"), full_page=True)
         page.locator(".nav-link[data-page=students]").click()
         page.get_by_role("heading", name="Danh mục học viên").wait_for()
+        with page.expect_response(
+            lambda response: "/api/students?q=HV000001" in response.url
+        ):
+            page.locator("#student-search").fill("HV000001")
+        page.wait_for_function(
+            "document.querySelectorAll('#students-table tbody tr').length === 1"
+        )
         page.get_by_role("button", name="Nhập học viên CSV").click()
         assert page.locator("#modal-form [name=csv]").is_visible()
         page.locator("#modal-form [name=csv]").set_input_files(
