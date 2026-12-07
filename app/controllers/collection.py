@@ -89,6 +89,8 @@ def create_collection_request(data: dict, user: dict = Depends(csrf)):
     with transaction() as connection:
         cursor = connection.cursor()
         student_row(cursor, student, user)
+        if cursor.execute("SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", student).fetchone():
+            fail("Hồ sơ không kết nạp đã đóng", 409)
         if warning_id:
             warning = one_row(
                 cursor.execute("SELECT MaHV,LoaiCB FROM CANHBAO WHERE Id=?", warning_id)
@@ -132,6 +134,10 @@ def record_collection_result(identity: int, data: dict, user: dict = Depends(csr
         request = request_row(cursor, identity, user, lock=True)
         if request["TrangThai"] != "Chờ trả lời":
             fail("Yêu cầu đã có kết quả", 409)
+        if cursor.execute(
+            "SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", request["MaHV"]
+        ).fetchone():
+            fail("Hồ sơ không kết nạp đã đóng", 409)
         if request["BangDuLieu"] == "KETQUAHTRL":
             query = "SELECT 1 FROM KETQUAHTRL WHERE Id=? AND MaHV=?"
         else:
@@ -182,7 +188,10 @@ def collection_result_options(identity: int, user: dict = Depends(session)):
             )
         )
         return [
-            {"Id": row["Id"], "Label": f"{row['SoPhieu']} · {row['KetQua'][:60]}"}
+            {
+                "Id": row["Id"],
+                "Label": f"{row['SoPhieu']} · {(row['KetQua'] or '')[:60]}",
+            }
             for row in rows
         ]
 

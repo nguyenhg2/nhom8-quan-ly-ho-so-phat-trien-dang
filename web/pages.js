@@ -53,11 +53,27 @@ async function renderCase() {
   const item = state.cache.case;
   if (!item) return;
   const status = $("#content .detail-header > div:last-child");
-  if (status) status.innerHTML = pill(item.status);
+  if (status)
+    status.innerHTML = pill(item.closure ? "Không kết nạp" : item.status);
   $("#content .page-actions").insertAdjacentHTML(
     "beforeend",
     button("In hồ sơ", "print-report"),
   );
+  if (
+    state.user.MaNhom === "tochuc" &&
+    !item.closure &&
+    !item.decisions.some((x) => x.Loai === "Kết nạp") &&
+    !item.steps.LEKETNAP.length
+  )
+    $("#content .page-actions").insertAdjacentHTML(
+      "beforeend",
+      button("Ghi nhận không kết nạp", "non-admission"),
+    );
+  if (item.closure)
+    $("#content").insertAdjacentHTML(
+      "beforeend",
+      `<section class="card section-card" style="margin-top:18px"><h2>Hồ sơ không kết nạp</h2><p>Ngày kết thúc: ${dateText(item.closure.NgayKetThuc)}. ${esc(item.closure.LyDo)}</p><p class="small-note">${item.closure.NgayXoaNhayCam ? "Đã xóa trường nhạy cảm theo thời hạn lưu trữ." : "Trường nhạy cảm sẽ được xóa sau 24 tháng từ ngày kết thúc."}</p></section>`,
+    );
   if (item.relatives?.length)
     $("#content").insertAdjacentHTML(
       "beforeend",
@@ -230,9 +246,11 @@ async function renderCaseCore() {
     heading(
       "Chi tiết hồ sơ",
       `Mã ${s.MaHV} · ${s.DonVi}`,
-      state.user.MaNhom !== "hocvien"
-        ? button("Ghi nhận nghiệp vụ", "goto-workflow", "primary")
-        : button("Yêu cầu điều chỉnh", "new-correction", "primary"),
+      state.user.MaNhom === "hocvien"
+        ? button("Yêu cầu điều chỉnh", "new-correction", "primary")
+        : item.closure
+          ? ""
+          : button("Ghi nhận nghiệp vụ", "goto-workflow", "primary"),
     ) +
     `<section class="detail-header"><div><p class="eyebrow">HỌC VIÊN</p><h2>${esc(s.HoTen)}</h2><p>${esc(s.MaHV)} · ${esc(s.Lop || "Chưa có lớp")} · ${esc(s.DonVi)}</p></div><div>${pill(item.decisions.some((x) => x.Loai === "Chính thức") ? "Đã chính thức" : item.steps.LEKETNAP.length ? "Đang dự bị" : item.source.some((x) => x.TrangThaiDuyet === 3) ? "Trong nguồn" : "Chờ xét")}</div></section><div class="detail-grid"><div class="card timeline"><h2>Tiến trình hồ sơ</h2>${groups
       .map(

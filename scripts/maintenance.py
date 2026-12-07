@@ -9,6 +9,7 @@ import argparse
 import json
 
 from app.services.backup import create_backup, create_log_backup, restore_test
+from app.services.retention import purge_sensitive
 from app.repositories.database import connect, one_row
 from app.controllers.planning import alerts
 
@@ -30,7 +31,7 @@ def main() -> None:
         description="Bảo trì hệ thống hồ sơ phát triển Đảng"
     )
     parser.add_argument(
-        "job", choices=("alerts", "backup", "log-backup", "restore-test")
+        "job", choices=("alerts", "backup", "log-backup", "restore-test", "retention")
     )
     parser.add_argument("--backup-id", type=int)
     arguments = parser.parse_args()
@@ -40,6 +41,8 @@ def main() -> None:
         result = create_backup(administrator())
     elif arguments.job == "log-backup":
         result = create_log_backup(administrator())
+    elif arguments.job == "retention":
+        result = purge_sensitive(administrator())
     else:
         if arguments.backup_id is None:
             with connect() as connection:

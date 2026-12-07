@@ -1363,6 +1363,145 @@ def test_sensitive_migration_encrypts_existing_verification():
             cursor.execute(f"DROP DATABASE [{database}]")
 
 
+def test_non_admission_retention(clients):
+    from app.services.retention import purge_sensitive
+
+    canbo, tochuc = clients["canbo"], clients["tochuc"]
+    code = "HVRET001"
+    ok(post(canbo, "/api/students", {"MaHV": code, "HoTen": "Học viên lưu trữ"}))
+    with connect() as connection:
+        cursor = connection.cursor()
+        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
+        encrypted = "ENCRYPTBYKEY(KEY_GUID('HoSoAES'),CONVERT(NVARCHAR(MAX),?),1,CONVERT(VARBINARY(128),?))"
+        cursor.execute(
+            f"INSERT LYLICH(MaHV,NgayNop,QueQuan,TonGiao,NoiO,LichSuBanThan,NguoiTao,KetLuanThamTra) "
+            f"VALUES(?,'2023-01-01',N'Hà Nội',{encrypted},{encrypted},{encrypted},N'test',N'Kết luận')",
+            code,
+            "Tôn giáo",
+            code,
+            "Nơi ở",
+            code,
+            "Lịch sử",
+            code,
+        )
+        cursor.execute(
+            f"INSERT CT_LYLICH(LyLichId,QuanHe,HoTen,TonGiaoTN) "
+            f"SELECT Id,N'Bố',N'Thân nhân',{encrypted} FROM LYLICH WHERE MaHV=?",
+            "Tôn giáo TN",
+            code,
+            code,
+        )
+        sheet = cursor.execute(
+            "INSERT PHIEUXACMINH(MaHV,SoPhieu,NgayLap,KetQua,NguoiTao) OUTPUT inserted.Id "
+            "VALUES(?,N'XM-RET','2023-01-02',N'Kết quả',N'test')",
+            code,
+        ).fetchone()[0]
+        cursor.execute(
+            f"INSERT CT_PHIEUXACMINH(PhieuId,NoiDung,KetQua) VALUES(?,{encrypted},N'Phù hợp')",
+            sheet,
+            "Nội dung cũ",
+            code,
+        )
+        cursor.execute(
+            f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,HinhThucKyLuat) "
+            f"VALUES(?,N'2023-2024',1,8,N'Giỏi',N'Tốt',{encrypted})",
+            code,
+            "Khiển trách",
+            code,
+        )
+        cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
+        admin_id = cursor.execute(
+            "SELECT Id FROM NGUOIDUNG WHERE TenDangNhap=N'admin'"
+        ).fetchval()
+    admin = {"Id": admin_id}
+    closure = {
+        "NgayKetThuc": date.today().isoformat(),
+        "LyDo": "Không đạt điều kiện xét",
+    }
+    assert post(canbo, f"/api/cases/{code}/non-admission", closure).status_code == 403
+    ok(post(tochuc, f"/api/cases/{code}/non-admission", closure))
+    assert (
+        next(x for x in ok(tochuc.get("/api/cases")) if x["MaHV"] == code)["TienTrinh"]
+        == "Không kết nạp"
+    )
+    assert purge_sensitive(admin) == {"purged": 0}
+    assert (
+        ok(tochuc.get(f"/api/cases/{code}"))["verification_details"][0]["NoiDung"]
+        == "Nội dung cũ"
+    )
+    with connect() as connection:
+        connection.cursor().execute(
+            "UPDATE HOSOKETTHUC SET NgayKetThuc='2023-01-01' WHERE MaHV=?", code
+        )
+    assert purge_sensitive(admin) == {"purged": 1}
+    assert purge_sensitive(admin) == {"purged": 0}
+    with connect() as connection:
+        cursor = connection.cursor()
+        assert tuple(
+            cursor.execute(
+                "SELECT TonGiao,NoiO,LichSuBanThan,KetLuanThamTra FROM LYLICH WHERE MaHV=?",
+                code,
+            ).fetchone()
+        ) == (None, None, None, None)
+        assert (
+            cursor.execute(
+                "SELECT TonGiaoTN FROM CT_LYLICH WHERE HoTen=N'Thân nhân'"
+            ).fetchval()
+            is None
+        )
+        assert tuple(
+            cursor.execute(
+                "SELECT NoiDung,KetQua FROM CT_PHIEUXACMINH WHERE PhieuId=?", sheet
+            ).fetchone()
+        ) == (None, None)
+        assert (
+            cursor.execute(
+                "SELECT KetQua FROM PHIEUXACMINH WHERE Id=?", sheet
+            ).fetchval()
+            is None
+        )
+        assert (
+            cursor.execute(
+                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=?", code
+            ).fetchval()
+            is None
+        )
+    detail = ok(tochuc.get(f"/api/cases/{code}"))
+    assert detail["closure"]["NgayXoaNhayCam"]
+    assert detail["verification_details"][0]["NoiDung"] is None
+    assert (
+        post(
+            canbo,
+            "/api/actions/1.1",
+            {
+                "MaHV": code,
+                "NamHoc": "2023-2024",
+                "HocKy": 1,
+                "DiemTB": 8,
+                "XepLoaiHT": "Giỏi",
+                "XepLoaiRL": "Tốt",
+            },
+        ).status_code
+        == 409
+    )
+    admitted = "HVRET002"
+    ok(post(canbo, "/api/students", {"MaHV": admitted, "HoTen": "Đã kết nạp"}))
+    with connect() as connection:
+        connection.cursor().execute(
+            "INSERT QUYETDINH(MaHV,Loai,SoQD,NgayQD,NguoiTao) "
+            "VALUES(?,N'Kết nạp',N'QD-RET','2023-01-01',N'test')",
+            admitted,
+        )
+    assert (
+        post(
+            tochuc,
+            f"/api/cases/{admitted}/non-admission",
+            {"NgayKetThuc": "2023-01-01", "LyDo": "Sai"},
+        ).status_code
+        == 409
+    )
+
+
 def test_encrypted_backup_restores(clients):
     from app.services.backup import create_log_backup
     from app.repositories.database import one_row

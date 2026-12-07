@@ -307,6 +307,8 @@ def perform(cursor, code: str, data: dict, user: dict) -> dict:
         return create_report(cursor, data, user)
     student = value(data, "MaHV")
     person = student_row(cursor, student, user)
+    if cursor.execute("SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", student).fetchone():
+        fail("Hồ sơ không kết nạp đã đóng", 409)
     try:
         result = perform_student(cursor, code, data, user, person)
     except Exception as error:
@@ -375,6 +377,8 @@ def validate_source_candidates(cursor, codes: list[str], year: str, user: dict):
         fail("Chưa có tiêu chí xét đã duyệt cho năm học")
     for student in codes:
         student_row(cursor, student, user)
+        if cursor.execute("SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", student).fetchone():
+            fail(f"{student} có hồ sơ không kết nạp đã đóng")
         result = row(
             cursor,
             "SELECT TOP 1 DiemTB,DiemChiHuy,XepLoaiRL,KyLuatDen FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=? ORDER BY HocKy DESC",
@@ -402,6 +406,11 @@ def approve_source(cursor, data: dict, user: dict) -> dict:
         fail("Danh sách ngoài phạm vi đơn vị", 403)
     if record["TrangThaiDuyet"] == 3:
         fail("Danh sách đã thông qua và bị khóa")
+    if cursor.execute(
+        "SELECT 1 FROM CT_DSNGUON c JOIN HOSOKETTHUC k ON k.MaHV=c.MaHV WHERE c.DsNguonId=?",
+        list_id,
+    ).fetchone():
+        fail("Danh sách chứa hồ sơ không kết nạp đã đóng")
     if value(data, "KetQua") not in ("Thông qua", "Yêu cầu điều chỉnh"):
         fail("Kết quả xét danh sách nguồn không hợp lệ")
     status = 3 if value(data, "KetQua") == "Thông qua" else 2

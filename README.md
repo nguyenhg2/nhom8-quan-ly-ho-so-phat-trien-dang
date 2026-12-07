@@ -32,6 +32,7 @@ Mật khẩu mẫu chung: `Demo@12345`. Đổi ngay sau khi đăng nhập. Các 
 - Hàng đợi thao tác khi mất mạng được mã hóa AES-GCM trong trình duyệt. Sửa danh sách nguồn ngoại tuyến gửi kèm phiên bản gốc để phát hiện hai máy sửa cùng một danh sách; đồng bộ có mã chống gửi lặp. Cán bộ xem xung đột theo đơn vị trên trang tài khoản, ghi lý do xác nhận đã xem xét; thao tác cũ không tự ghi đè. Sao lưu đầy đủ dùng AES-GCM, SHA-256, `RESTORE VERIFYONLY`, phục hồi thử vào CSDL tạm và `DBCC CHECKDB`.
 - Báo cáo lưu trong CSDL, in qua trình duyệt, xuất CSV báo cáo, danh sách kết nạp và số liệu giả danh. Chi tiết hồ sơ hiện các văn bản nghiệp vụ được phép xem và có thể in bản tổng hợp; học viên không thấy ý kiến nội bộ. Yêu cầu điều chỉnh chỉ rõ bảng, khóa bản ghi, trường và giá trị mới; người xử lý khác người gửi, bắt buộc ghi lý do. Chấp thuận sẽ cập nhật bản ghi và mã kiểm tra trong một giao tác, ghi nhật ký, còn nghị quyết tiếp tục bị khóa khi sửa trực tiếp.
 - Cảnh báo `THIEU_HS` và `LECH_KH` dẫn tới phiếu thu thập bổ sung. Cán bộ ghi số văn bản đã ký, hạn trả lời, in phiếu để chuyển qua quy trình giấy và liên kết kết quả đã nhập ở bước 1.1 hoặc 2.1. CSDL dùng lại `YEUCAUDIEUCHINH`, phân biệt yêu cầu điều chỉnh với yêu cầu thu thập; phạm vi đơn vị và bản ghi kết quả được kiểm tra trên máy chủ.
+- Cán bộ tổ chức ghi nhận hồ sơ không kết nạp kèm ngày kết thúc và lý do. Tác vụ `retention` xóa trường lý lịch, xác minh và kỷ luật nhạy cảm sau 24 tháng; ghi nhật ký, bỏ qua hồ sơ đã kết nạp và không xóa lặp.
 - SQL Server có view `V_TIENTRINH_HOSO`, `V_LECH_KEHOACH` và `V_TONGHOP_NGUON` để các màn hình dùng chung cách tính tiến trình, độ lệch kế hoạch và chỉ số nguồn. `SCHEMA_MIGRATIONS` ghi từng bản nâng cấp đã áp dụng; bản cũ không bị chạy lại mỗi lần khởi động.
 
 Điều chỉnh trực tiếp chỉ hỗ trợ một số trường đã kiểm soát của `HOCVIEN`, `DSNGUON` và bốn bảng nghị quyết; các trường khác cần quy trình bổ sung riêng. Các mục chưa tự động hóa hoàn toàn trong bản triển khai này: đăng ký lịch tác vụ trên Windows, biểu mẫu in chuyên biệt cho từng loại hồ sơ và thao tác sửa/xóa đối với mọi bảng nghiệp vụ. Không nên xem bản demo là hệ thống vận hành chính thức với dữ liệu thật cho đến khi hoàn thiện các mục đó và đánh giá bảo mật triển khai.
@@ -45,9 +46,10 @@ Các lệnh sau đã sẵn để gắn vào Windows Task Scheduler bằng tài k
 .\.venv\Scripts\python.exe -m scripts.maintenance backup
 .\.venv\Scripts\python.exe -m scripts.maintenance log-backup
 .\.venv\Scripts\python.exe -m scripts.maintenance restore-test
+.\.venv\Scripts\python.exe -m scripts.maintenance retention
 ```
 
-Gợi ý lịch: quét cảnh báo hằng ngày, sao lưu đầy đủ hằng tuần, sao lưu nhật ký giao dịch hằng giờ, phục hồi thử hằng tháng. Cần tạo bản đầy đủ trước lần sao lưu nhật ký đầu tiên; lệnh đầy đủ chuyển CSDL sang chế độ phục hồi `FULL`. Lệnh `restore-test --backup-id N` kiểm tra một bản đầy đủ cụ thể. Tệp đầy đủ dùng `.bak.enc`, nhật ký dùng `.trn.enc`; bản rõ tạm được xóa sau mã hóa hoặc kiểm tra. Giữ nguyên khóa `HTTT_BACKUP_FILE_KEY` trong `.env` để mở bản sao lưu về sau. Cần sao chép tệp mã hóa và khóa tới nơi lưu trữ an toàn riêng.
+Gợi ý lịch: quét cảnh báo và xóa trường nhạy cảm đến hạn hằng ngày, sao lưu đầy đủ hằng tuần, sao lưu nhật ký giao dịch hằng giờ, phục hồi thử hằng tháng. Cần tạo bản đầy đủ trước lần sao lưu nhật ký đầu tiên; lệnh đầy đủ chuyển CSDL sang chế độ phục hồi `FULL`. Lệnh `restore-test --backup-id N` kiểm tra một bản đầy đủ cụ thể. Tệp đầy đủ dùng `.bak.enc`, nhật ký dùng `.trn.enc`; bản rõ tạm được xóa sau mã hóa hoặc kiểm tra. Giữ nguyên khóa `HTTT_BACKUP_FILE_KEY` trong `.env` để mở bản sao lưu về sau. Cần sao chép tệp mã hóa và khóa tới nơi lưu trữ an toàn riêng.
 
 ## Kiểm thử
 

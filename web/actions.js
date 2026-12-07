@@ -49,6 +49,29 @@ function parseCsv(text) {
 
 async function handleExtendedAction(action) {
   const [name, arg, arg2, arg3] = action.split(":");
+  if (name === "non-admission") {
+    const code = state.selectedCase;
+    modal(
+      "Ghi nhận hồ sơ không kết nạp",
+      "Ngày kết thúc là mốc tính 24 tháng lưu trữ trường nhạy cảm. Hãy ghi lý do theo quyết định thực tế.",
+      [
+        {
+          name: "NgayKetThuc",
+          label: "Ngày kết thúc",
+          type: "date",
+          value: localToday(),
+        },
+        { name: "LyDo", label: "Lý do", type: "textarea" },
+      ],
+      "Ghi nhận",
+      (values) =>
+        api(`/api/cases/${encodeURIComponent(code)}/non-admission`, {
+          method: "POST",
+          body: JSON.stringify(values),
+        }),
+    );
+    return true;
+  }
   if (name === "new-member") {
     simpleForm(
       "Thêm đảng viên chính thức",
@@ -69,7 +92,7 @@ async function handleExtendedAction(action) {
   if (name === "bulk-results") {
     modal(
       "Nhập kết quả học tập theo lô",
-      "CSV UTF-8, tối đa 1.000 dòng. Cột: MaHV, NamHoc, HocKy, DiemTB, XepLoaiHT, XepLoaiRL, KyLuatDen.",
+      "CSV UTF-8, tối đa 1.000 dòng. Cột: MaHV, NamHoc, HocKy, DiemTB, XepLoaiHT, XepLoaiRL; có thể thêm KyLuatDen, HinhThucKyLuat.",
       [
         {
           name: "csv",

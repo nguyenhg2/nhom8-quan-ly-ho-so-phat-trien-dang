@@ -231,6 +231,13 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                 )
                 if not person or person["DonVi"] != user["PhamViDonVi"]:
                     raise ValueError
+                if (
+                    discipline_text
+                    and cursor.execute(
+                        "SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", student
+                    ).fetchone()
+                ):
+                    raise ValueError
                 prepared.append(
                     (
                         student,
@@ -648,15 +655,23 @@ FILE_TABLES = {table for table, fields in CASE_FIELDS.items() if "TepDinhKem" in
 @router.get("/api/cases")
 def cases(q: str = "", user: dict = Depends(session)):
     role(user, "canbo", "chiuy", "tochuc", "hocvien")
-    query = "SELECT TOP 200 MaHV,HoTen,DonVi,Lop,TienTrinh FROM V_TIENTRINH_HOSO WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
+    if user["MaNhom"] == "canbo":
+        query = "SELECT TOP 200 MaHV,HoTen,DonVi,Lop,TienTrinh FROM V_TIENTRINH_HOSO WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
+    else:
+        query = (
+            "SELECT TOP 200 v.MaHV,v.HoTen,v.DonVi,v.Lop,"
+            "CASE WHEN k.MaHV IS NULL THEN v.TienTrinh ELSE N'Không kết nạp' END AS TienTrinh "
+            "FROM V_TIENTRINH_HOSO v LEFT JOIN HOSOKETTHUC k ON k.MaHV=v.MaHV "
+            "WHERE (v.MaHV LIKE ? OR v.HoTen LIKE ?)"
+        )
     params: list = [f"%{q[:60]}%", f"%{q[:60]}%"]
     if user["MaNhom"] in ("canbo", "chiuy"):
         query += " AND DonVi=?"
         params.append(user["PhamViDonVi"])
     if user["MaNhom"] == "hocvien":
-        query += " AND MaHV=?"
+        query += " AND v.MaHV=?"
         params.append(user["MaHV"])
-    query += " ORDER BY MaHV"
+    query += " ORDER BY " + ("MaHV" if user["MaNhom"] == "canbo" else "v.MaHV")
     with connect() as connection:
         return all_rows(connection.cursor().execute(query, *params))
 
@@ -788,6 +803,18 @@ def case_detail(code: str, user: dict = Depends(session)):
         status = cursor.execute(
             "SELECT TienTrinh FROM V_TIENTRINH_HOSO WHERE MaHV=?", code
         ).fetchval()
+        closure = (
+            one_row(
+                cursor.execute(
+                    "SELECT NgayKetThuc,LyDo,NgayXoaNhayCam FROM HOSOKETTHUC WHERE MaHV=?",
+                    code,
+                )
+            )
+            if user["MaNhom"] != "canbo"
+            else None
+        )
+        if closure:
+            status = "Không kết nạp"
     return {
         "student": person,
         "status": status,
@@ -800,7 +827,41 @@ def case_detail(code: str, user: dict = Depends(session)):
         "verification_details": verification_details,
         "appraisal_history": appraisal_history,
         "amendments": amendments,
+        "closure": closure,
     }
+
+
+@router.post("/api/cases/{code}/non-admission")
+def close_non_admission(code: str, data: dict, user: dict = Depends(csrf)):
+    role(user, "tochuc")
+    reason = str(data.get("LyDo") or "").strip()
+    try:
+        day = date.fromisoformat(str(data.get("NgayKetThuc")))
+    except ValueError:
+        fail("Ngày kết thúc không hợp lệ")
+    if not reason or len(reason) > 500 or day > date.today():
+        fail("Cần ngày kết thúc không ở tương lai và lý do tối đa 500 ký tự")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        student_row(cursor, code, user)
+        if (
+            cursor.execute(
+                "SELECT 1 FROM QUYETDINH WHERE MaHV=? AND Loai=N'Kết nạp'", code
+            ).fetchone()
+            or cursor.execute("SELECT 1 FROM LEKETNAP WHERE MaHV=?", code).fetchone()
+        ):
+            fail("Học viên đã được kết nạp", 409)
+        if cursor.execute("SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", code).fetchone():
+            fail("Hồ sơ đã được đóng", 409)
+        cursor.execute(
+            "INSERT HOSOKETTHUC(MaHV,NgayKetThuc,LyDo,NguoiXacNhan) VALUES(?,?,?,?)",
+            code,
+            day,
+            reason,
+            user["Id"],
+        )
+        audit(cursor, user, "NON_ADMISSION", "HOCVIEN", code, reason)
+    return {"ok": True}
 
 
 @router.post("/api/files")

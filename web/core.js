@@ -323,7 +323,15 @@ function pill(value) {
     ].includes(value)
   )
     type = "amber";
-  else if (["Cần điều chỉnh", "Bổ sung", "Quá hạn", "Từ chối"].includes(value))
+  else if (
+    [
+      "Cần điều chỉnh",
+      "Bổ sung",
+      "Quá hạn",
+      "Từ chối",
+      "Không kết nạp",
+    ].includes(value)
+  )
     type = "red";
   return `<span class="pill ${type}">${esc(value)}</span>`;
 }
