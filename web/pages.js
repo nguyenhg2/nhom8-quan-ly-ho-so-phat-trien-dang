@@ -529,10 +529,26 @@ async function renderAccount() {
 
 async function renderPlans() {
   await renderPlansCore();
-  const rows = await api("/api/deviations");
+  const [indicators, rows] = await Promise.all([
+    api("/api/source-indicators"),
+    api("/api/deviations"),
+  ]);
   $("#content").insertAdjacentHTML(
     "beforeend",
-    `<div class="table-head" style="margin-top:22px"><h2>Kế hoạch so với thực tế</h2></div>` +
+    `<div class="table-head" style="margin-top:22px"><h2>Chỉ số nguồn theo đơn vị</h2></div>` +
+      table(
+        ["Năm học", "Đơn vị", "Học viên", "Đạt tiêu chí", "Trong nguồn", "Chỉ tiêu", "Tỷ lệ đạt chỉ tiêu"],
+        indicators.map((x) => [
+          esc(x.NamHoc),
+          esc(x.DonVi),
+          esc(x.SoHocVien),
+          esc(x.SoDuDieuKien),
+          esc(x.SoTrongNguon),
+          esc(x.ChiTieuNguon),
+          x.ChiSoNguon == null ? "—" : `${Math.round(x.ChiSoNguon * 100)}%`,
+        ]),
+      ) +
+      `<div class="table-head" style="margin-top:22px"><h2>Kế hoạch so với thực tế</h2></div>` +
       table(
         ["Học viên", "Công đoạn", "Mốc kế hoạch", "Thực tế", "Độ lệch", "Mức"],
         rows.map((x) => [

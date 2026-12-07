@@ -860,6 +860,17 @@ def test_complete_case_and_controls(clients):
         )
     )
     ok(patch(chiuy, f"/api/plans/{plan}/approve"))
+    indicator = next(
+        item
+        for item in ok(canbo.get("/api/source-indicators"))
+        if item["NamHoc"] == "2024-2025"
+    )
+    assert indicator["DonVi"] == "Đại đội 1"
+    assert indicator["SoDuDieuKien"] == 1
+    assert indicator["SoTrongNguon"] == 1
+    assert indicator["ChiTieuNguon"] == 2
+    assert indicator["ChiSoNguon"] == 0.5
+    assert hocvien.get("/api/source-indicators").status_code == 403
     deviation = next(
         item
         for item in ok(tochuc.get("/api/deviations"))
@@ -932,7 +943,7 @@ def test_migrations_only_run_once(clients):
             .execute("SELECT COUNT(*) FROM SCHEMA_MIGRATIONS")
             .fetchval()
         )
-    assert count == 5
+    assert count == 6
     init_db()
     with connect() as connection:
         cursor = connection.cursor()
@@ -941,9 +952,9 @@ def test_migrations_only_run_once(clients):
         )
         assert (
             cursor.execute(
-                "SELECT COUNT(*) FROM sys.views WHERE name IN (N'V_TIENTRINH_HOSO',N'V_LECH_KEHOACH')"
+                "SELECT COUNT(*) FROM sys.views WHERE name IN (N'V_TIENTRINH_HOSO',N'V_LECH_KEHOACH',N'V_TONGHOP_NGUON')"
             ).fetchval()
-            == 2
+            == 3
         )
         assert cursor.execute(
             "SELECT COL_LENGTH('CT_LYLICH','HoanCanhKinhTe')"

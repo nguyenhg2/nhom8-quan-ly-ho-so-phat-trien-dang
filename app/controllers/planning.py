@@ -226,6 +226,19 @@ def deviations(user: dict = Depends(session)):
         return all_rows(connection.cursor().execute(query, *params))
 
 
+@router.get("/api/source-indicators")
+def source_indicators(user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    query = "SELECT DonVi,NamHoc,SoHocVien,SoDuDieuKien,SoTrongNguon,ChiTieuNguon,ChiSoNguon FROM V_TONGHOP_NGUON"
+    params = []
+    if user["MaNhom"] in ("canbo", "chiuy"):
+        query += " WHERE DonVi=?"
+        params.append(user["PhamViDonVi"])
+    query += " ORDER BY NamHoc DESC,DonVi"
+    with connect() as connection:
+        return all_rows(connection.cursor().execute(query, *params))
+
+
 def alert_rows(cursor, user: dict) -> list[dict]:
     """Calculate live deadlines; the UI never treats reminders as decisions."""
     today = date.today()
