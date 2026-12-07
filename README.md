@@ -86,4 +86,6 @@ Mã được chia theo các lớp tương ứng với BaseCore, nhưng giữ Pyt
 
 `app/main.py` khởi động ứng dụng. `db/schema.sql` là lược đồ gốc; thay đổi tiếp theo phải tạo tệp SQL đánh số mới trong `db/migrations/`, không sửa migration đã áp dụng. `tests/` chứa kiểm thử tích hợp; `scripts/` chứa kiểm tra trình duyệt và bảo trì. Dữ liệu, bản sao lưu và `.env` được loại khỏi Git.
 
+Trong Controller, `catalog.py` quản lý danh mục, điểm và danh sách nguồn; `offline.py` xử lý đồng bộ; `cases.py` đọc, in hồ sơ và quản lý tệp; `records.py` chỉ ghép các router để giữ nguyên URL API.
+
 Muốn thêm một bước nghiệp vụ: khai báo form trong `app/models/steps.py`, thêm kiểm tra và thao tác lưu trong `app/services/workflow.py`, tạo migration nếu cần cột/bảng mới, rồi bổ sung trường hợp kiểm thử trong `tests/test_workflow.py`. Có thể định dạng lại mã bằng `python -m black app tests scripts` và `npm exec --yes --package=prettier@3.10.2 -- prettier --write web/*.js web/style.css`.
