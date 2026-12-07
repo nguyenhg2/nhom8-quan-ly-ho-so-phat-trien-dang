@@ -520,19 +520,6 @@ async function handleAction(action) {
     notify("Đã cập nhật tài khoản");
     return renderPage();
   }
-  if (name === "change-password")
-    return simpleForm(
-      "Đổi mật khẩu",
-      [
-        { name: "old_password", label: "Mật khẩu hiện tại", type: "password" },
-        {
-          name: "new_password",
-          label: "Mật khẩu mới (≥ 12 ký tự)",
-          type: "password",
-        },
-      ],
-      "/api/change-password",
-    );
   if (name === "logout") {
     await api("/api/logout", { method: "POST" });
     showLogin();

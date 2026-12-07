@@ -8,11 +8,11 @@ import io
 import json
 from datetime import date
 from fastapi import Depends, Response
-from .config import ensure_secret
-from .db import all_rows, connect, one_row, transaction
-from .workflow import audit, business_days, fail
+from ..config import ensure_secret
+from ..repositories.database import all_rows, connect, one_row, transaction
+from ..services.workflow import audit, business_days, fail
 from fastapi import APIRouter
-from .api_auth import csrf, role, session
+from .auth import csrf, role, session
 
 router = APIRouter()
 
@@ -255,7 +255,7 @@ def alert_rows(cursor, user: dict) -> list[dict]:
             continue
         if item["NgayHop"]:
             continue
-        from .workflow import add_months
+        from ..services.workflow import add_months
 
         end = add_months(date.fromisoformat(item["NgayLe"]), 12)
         days = business_days(cursor, end, today)

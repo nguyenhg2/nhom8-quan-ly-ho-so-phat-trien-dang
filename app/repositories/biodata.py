@@ -6,7 +6,7 @@ from datetime import date
 
 from fastapi import HTTPException
 
-from .db import all_rows, one_row
+from .database import all_rows, one_row
 
 # The student code authenticates each encrypted value. This prevents a ciphertext
 # copied to another student's record from being decrypted there.

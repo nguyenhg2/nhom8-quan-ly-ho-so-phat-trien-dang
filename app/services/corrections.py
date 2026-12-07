@@ -6,7 +6,7 @@ import hashlib
 import json
 from datetime import date
 
-from .db import one_row
+from ..repositories.database import one_row
 from .workflow import as_vote, audit, fail, student_row, value
 
 # Table and column names are constants; no request text is used as SQL syntax.

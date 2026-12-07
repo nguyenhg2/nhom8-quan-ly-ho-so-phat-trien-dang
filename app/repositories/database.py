@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pyodbc
 
-from .config import DB_NAME, ODBC_DRIVER, ROOT, SQL_SERVER, ensure_local_secret
+from ..config import DB_NAME, ODBC_DRIVER, ROOT, SQL_SERVER, ensure_local_secret
 
 
 def connect(database: str | None = None, autocommit: bool = False) -> pyodbc.Connection:

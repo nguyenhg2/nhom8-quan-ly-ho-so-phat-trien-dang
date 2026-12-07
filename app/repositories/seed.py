@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from .db import transaction
-from .security import password_hash
+from ..models.steps import STEPS
+from ..services.security import password_hash
+from .database import transaction
 
 DEMO_PASSWORD = "Demo@12345"
 
@@ -83,8 +84,6 @@ def seed_demo() -> None:
 
 def seed_permissions() -> None:
     """Default business permissions, applied once so admin changes persist."""
-    from .workflow import STEPS
-
     with transaction() as connection:
         cursor = connection.cursor()
         if cursor.execute("SELECT COUNT(*) FROM QUYEN").fetchval():

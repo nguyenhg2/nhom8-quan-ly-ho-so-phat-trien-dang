@@ -8,10 +8,10 @@ import uuid
 from datetime import date
 from fastapi import Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from .biodata import read_biodata
-from .config import ROOT
-from .db import all_rows, connect, one_row, transaction
-from .workflow import (
+from ..repositories.biodata import read_biodata
+from ..config import ROOT
+from ..repositories.database import all_rows, connect, one_row, transaction
+from ..services.workflow import (
     REVIEW_RANK,
     audit,
     fail,
@@ -21,7 +21,7 @@ from .workflow import (
     validate_source_candidates,
 )
 from fastapi import APIRouter
-from .api_auth import csrf, role, session
+from .auth import csrf, role, session
 
 router = APIRouter()
 

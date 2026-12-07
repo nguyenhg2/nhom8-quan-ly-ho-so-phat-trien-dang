@@ -10,8 +10,8 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from .config import DB_NAME, ROOT, ensure_secret
-from .db import connect, transaction
+from ..config import DB_NAME, ROOT, ensure_secret
+from ..repositories.database import connect, transaction
 from .workflow import audit
 
 MAGIC = b"HTTTBAK1"

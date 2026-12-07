@@ -3,12 +3,12 @@
 from __future__ import annotations
 import re
 from fastapi import Depends
-from .backup import create_backup, restore_test
-from .db import all_rows, connect, transaction
-from .security import password_hash
-from .workflow import audit, fail, verify_audit
+from ..services.backup import create_backup, restore_test
+from ..repositories.database import all_rows, connect, transaction
+from ..services.security import password_hash
+from ..services.workflow import audit, fail, verify_audit
 from fastapi import APIRouter
-from .api_auth import csrf, role, session
+from .auth import csrf, role, session
 
 router = APIRouter()
 
@@ -168,7 +168,7 @@ def corrections(user: dict = Depends(session)):
 @router.post("/api/corrections")
 def request_correction(data: dict, user: dict = Depends(csrf)):
     role(user, "hocvien", "canbo", "chiuy", "tochuc")
-    from .corrections import submit
+    from ..services.corrections import submit
 
     if user["MaNhom"] == "hocvien" and not data.get("MaHV"):
         data = {**data, "MaHV": user["MaHV"]}
@@ -179,7 +179,7 @@ def request_correction(data: dict, user: dict = Depends(csrf)):
 @router.patch("/api/corrections/{identity}")
 def decide_correction(identity: int, data: dict, user: dict = Depends(csrf)):
     role(user, "chiuy", "tochuc")
-    from .corrections import decide
+    from ..services.corrections import decide
 
     with transaction() as connection:
         return decide(connection.cursor(), identity, data, user)

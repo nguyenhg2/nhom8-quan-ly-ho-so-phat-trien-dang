@@ -11,7 +11,7 @@ os.environ["HTTT_DB_NAME"] = "HTTT_PTD_Test_" + uuid.uuid4().hex[:12]
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import connect, init_db
+from app.repositories.database import connect, init_db
 from app.main import app
 
 
@@ -911,8 +911,8 @@ def test_migrations_only_run_once(clients):
 
 
 def test_encrypted_backup_restores(clients):
-    from app.backup import create_log_backup
-    from app.db import one_row
+    from app.services.backup import create_log_backup
+    from app.repositories.database import one_row
 
     admin = clients["quantri"]
     assert post(clients["canbo"], "/api/backups", {}).status_code == 403

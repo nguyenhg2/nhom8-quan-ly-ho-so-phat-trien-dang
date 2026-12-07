@@ -8,9 +8,9 @@ from __future__ import annotations
 import argparse
 import json
 
-from app.backup import create_backup, create_log_backup, restore_test
-from app.db import connect, one_row
-from app.api_planning import alerts
+from app.services.backup import create_backup, create_log_backup, restore_test
+from app.repositories.database import connect, one_row
+from app.controllers.planning import alerts
 
 
 def administrator() -> dict:

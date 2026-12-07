@@ -61,6 +61,16 @@ Kiểm thử tích hợp tạo CSDL riêng rồi xóa sau khi chạy. Bài kiể
 
 ## Cấu trúc
 
-`app/main.py` chỉ khởi động ứng dụng. API nằm trong `app/api_auth.py`, `api_records.py`, `api_planning.py`, `api_admin.py`. Tên, quyền và trường nhập của 23 bước ở `app/steps.py`; thứ tự nghiệp vụ và kiểm tra dữ liệu ở `app/workflow.py`. Mã hóa lý lịch ở `app/biodata.py`. Giao diện chia thành `web/core.js`, `pages.js`, `actions.js`; trình duyệt tải trực tiếp, không cần bước build. `db/schema.sql` là lược đồ gốc; thay đổi tiếp theo phải tạo tệp SQL đánh số mới trong `db/migrations/`, không sửa migration đã áp dụng. `tests/` chứa kiểm thử tích hợp; `scripts/` chứa kiểm tra trình duyệt và bảo trì. Dữ liệu, bản sao lưu và `.env` được loại khỏi Git.
+Mã được chia theo các lớp tương ứng với BaseCore, nhưng giữ Python/FastAPI để cách chạy không đổi:
 
-Muốn thêm một bước nghiệp vụ: khai báo form trong `app/steps.py`, thêm kiểm tra và thao tác lưu trong `app/workflow.py`, tạo migration nếu cần cột/bảng mới, rồi bổ sung trường hợp kiểm thử trong `tests/test_workflow.py`. Có thể định dạng lại mã bằng `python -m black app tests scripts` và `npm exec --yes --package=prettier@3.10.2 -- prettier --write web/*.js web/style.css`.
+| Lớp | Thư mục | Trách nhiệm |
+|---|---|---|
+| Controller | `app/controllers/` | Nhận yêu cầu HTTP, kiểm tra phiên và quyền, trả kết quả API |
+| Service | `app/services/` | Quy tắc nghiệp vụ của 23 bước, điều chỉnh, bảo mật và sao lưu |
+| Model | `app/models/` | Định nghĩa các bước, vai trò và trường nhập dùng chung |
+| Repository | `app/repositories/` | Kết nối SQL Server, lưu lý lịch và dữ liệu mẫu |
+| View | `web/` | `pages.js` dựng trang, `actions.js` xử lý thao tác, `core.js` giữ trạng thái và gọi API |
+
+`app/main.py` khởi động ứng dụng. `db/schema.sql` là lược đồ gốc; thay đổi tiếp theo phải tạo tệp SQL đánh số mới trong `db/migrations/`, không sửa migration đã áp dụng. `tests/` chứa kiểm thử tích hợp; `scripts/` chứa kiểm tra trình duyệt và bảo trì. Dữ liệu, bản sao lưu và `.env` được loại khỏi Git.
+
+Muốn thêm một bước nghiệp vụ: khai báo form trong `app/models/steps.py`, thêm kiểm tra và thao tác lưu trong `app/services/workflow.py`, tạo migration nếu cần cột/bảng mới, rồi bổ sung trường hợp kiểm thử trong `tests/test_workflow.py`. Có thể định dạng lại mã bằng `python -m black app tests scripts` và `npm exec --yes --package=prettier@3.10.2 -- prettier --write web/*.js web/style.css`.

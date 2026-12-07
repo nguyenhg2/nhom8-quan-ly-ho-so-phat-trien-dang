@@ -5,14 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 
 from fastapi import HTTPException
 
-from .biodata import save_biodata
-from .config import ROOT
-from .db import all_rows, one_row
-from .steps import STEPS, STEP_BY_CODE
+from ..repositories.biodata import save_biodata
+from ..config import ROOT
+from ..repositories.database import one_row
+from ..models.steps import STEP_BY_CODE
 
 
 def fail(message: str, status: int = 400):
@@ -46,6 +45,18 @@ def as_int(data: dict, key: str) -> int:
         return number
     except (ValueError, TypeError):
         fail(f"{key} phải là số nguyên")
+
+
+def as_list(data: dict, key: str, label: str) -> list:
+    items = value(data, key, False) or []
+    if isinstance(items, str):
+        try:
+            items = json.loads(items)
+        except json.JSONDecodeError:
+            fail(f"{label} phải là mảng JSON hợp lệ")
+    if not isinstance(items, list):
+        fail(f"{label} phải là mảng JSON")
+    return items
 
 
 def as_vote(data: dict) -> tuple[int, int, int]:
@@ -130,6 +141,22 @@ def insert(cursor, table: str, columns: list[str], values: list):
     )
 
 
+def insert_resolution(cursor, table: str, student: str, data: dict, actor: str):
+    total, present, yes = as_vote(data)
+    insert(
+        cursor,
+        table,
+        [
+            "MaHV", "SoNQ", "NgayHop", "TongSo", "CoMat", "TanThanh",
+            "TrangThaiDuyet", "TepDinhKem", "NguoiTao",
+        ],
+        [
+            student, value(data, "SoNQ"), as_date(data, "NgayHop"),
+            total, present, yes, 3, attachment(data, student, True), actor,
+        ],
+    )
+
+
 def source_member(cursor, student: str):
     if not cursor.execute(
         "SELECT 1 FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId WHERE c.MaHV=? AND d.TrangThaiDuyet=3",
@@ -185,6 +212,15 @@ def business_days(cursor, start: date, end: date) -> int:
     return result
 
 
+def audit_hash(before, actor, action, object_type, object_id, note, when) -> str:
+    payload = json.dumps(
+        [before, actor, action, object_type, object_id, note or "", when.isoformat()],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def audit(
     cursor, user: dict, action: str, object_type: str, object_id: str, note: str = ""
 ):
@@ -194,12 +230,7 @@ def audit(
     ).fetchone()
     before = previous[0] if previous else "0" * 64
     when = datetime.now(timezone.utc).replace(tzinfo=None)
-    payload = json.dumps(
-        [before, user["Id"], action, object_type, object_id, note, when.isoformat()],
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    digest = audit_hash(before, user["Id"], action, object_type, object_id, note, when)
     cursor.execute(
         "INSERT NHATKYTHAOTAC(NguoiDungId,HanhDong,DoiTuong,MaDoiTuong,NoiDung,ThoiGian,HashTruoc,HashDong) VALUES(?,?,?,?,?,?,?,?)",
         user["Id"],
@@ -229,23 +260,9 @@ def verify_audit(cursor) -> dict:
         identity, actor, action, object_type, object_id, note, when, prev, digest = (
             record
         )
-        payload = json.dumps(
-            [
-                before,
-                actor,
-                action,
-                object_type,
-                object_id,
-                note or "",
-                when.isoformat(),
-            ],
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-        if (
-            prev != before
-            or hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest
-        ):
+        if prev != before or audit_hash(
+            before, actor, action, object_type, object_id, note, when
+        ) != digest:
             return {"valid": False, "first_bad_id": identity, "checked": len(records)}
         before = digest
     return {"valid": True, "checked": len(records)}
@@ -508,14 +525,7 @@ def perform_student(
         )
     elif code == "1.6":
         need(cursor, "DONXIN", student, "đơn xin vào Đảng")
-        relatives = value(data, "ThanNhan", False) or []
-        if isinstance(relatives, str):
-            try:
-                relatives = json.loads(relatives)
-            except json.JSONDecodeError:
-                fail("Thân nhân phải là mảng JSON hợp lệ")
-        if not isinstance(relatives, list):
-            fail("Thân nhân phải là mảng JSON")
+        relatives = as_list(data, "ThanNhan", "Thân nhân")
         save_biodata(cursor, student, as_date(data, "NgayNop"), data, relatives, actor)
     elif code == "1.7":
         need(cursor, "DONXIN", student, "đơn xin vào Đảng")
@@ -544,14 +554,7 @@ def perform_student(
         )
     elif code == "2.1":
         need(cursor, "GIAYGT", student, "giấy giới thiệu")
-        details = value(data, "ChiTietXacMinh", False) or []
-        if isinstance(details, str):
-            try:
-                details = json.loads(details)
-            except json.JSONDecodeError:
-                fail("Chi tiết xác minh phải là mảng JSON hợp lệ")
-        if not isinstance(details, list):
-            fail("Chi tiết xác minh phải là mảng JSON")
+        details = as_list(data, "ChiTietXacMinh", "Chi tiết xác minh")
         cursor.execute(
             "INSERT PHIEUXACMINH(MaHV,SoPhieu,NgayLap,KetQua,TepDinhKem,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
             student,
@@ -632,33 +635,7 @@ def perform_student(
         bio = row(cursor, "SELECT NgayThamTra FROM LYLICH WHERE MaHV=?", student)
         if not bio["NgayThamTra"]:
             fail("Cần kết luận thẩm tra lý lịch trước")
-        total, present, yes = as_vote(data)
-        insert(
-            cursor,
-            "NQKETNAP",
-            [
-                "MaHV",
-                "SoNQ",
-                "NgayHop",
-                "TongSo",
-                "CoMat",
-                "TanThanh",
-                "TrangThaiDuyet",
-                "TepDinhKem",
-                "NguoiTao",
-            ],
-            [
-                student,
-                value(data, "SoNQ"),
-                as_date(data, "NgayHop"),
-                total,
-                present,
-                yes,
-                3,
-                attachment(data, student, True),
-                actor,
-            ],
-        )
+        insert_resolution(cursor, "NQKETNAP", student, data, actor)
     elif code == "2.5":
         need(cursor, "NQKETNAP", student, "nghị quyết chi bộ kết nạp")
         appraisal_day = as_date(data, "NgayThamDinh")
@@ -720,33 +697,7 @@ def perform_student(
             ]
         ):
             fail("Ngày nghị quyết đảng ủy không thể trước ngày thẩm định")
-        total, present, yes = as_vote(data)
-        insert(
-            cursor,
-            "NQDANGUYKN",
-            [
-                "MaHV",
-                "SoNQ",
-                "NgayHop",
-                "TongSo",
-                "CoMat",
-                "TanThanh",
-                "TrangThaiDuyet",
-                "TepDinhKem",
-                "NguoiTao",
-            ],
-            [
-                student,
-                value(data, "SoNQ"),
-                as_date(data, "NgayHop"),
-                total,
-                present,
-                yes,
-                3,
-                attachment(data, student, True),
-                actor,
-            ],
-        )
+        insert_resolution(cursor, "NQDANGUYKN", student, data, actor)
     elif code == "2.7":
         need(cursor, "NQDANGUYKN", student, "nghị quyết đảng ủy kết nạp")
         day = as_date(data, "NgayQD")
@@ -861,33 +812,7 @@ def perform_student(
             date.fromisoformat(ceremony["NgayLe"]), 12
         ):
             fail("Chi bộ chỉ xét sau khi đủ 12 tháng dự bị")
-        total, present, yes = as_vote(data)
-        insert(
-            cursor,
-            "NQCHINHTHUC",
-            [
-                "MaHV",
-                "SoNQ",
-                "NgayHop",
-                "TongSo",
-                "CoMat",
-                "TanThanh",
-                "TrangThaiDuyet",
-                "TepDinhKem",
-                "NguoiTao",
-            ],
-            [
-                student,
-                value(data, "SoNQ"),
-                as_date(data, "NgayHop"),
-                total,
-                present,
-                yes,
-                3,
-                attachment(data, student, True),
-                actor,
-            ],
-        )
+        insert_resolution(cursor, "NQCHINHTHUC", student, data, actor)
         days = business_days(
             cursor,
             add_months(date.fromisoformat(ceremony["NgayLe"]), 12),
@@ -907,33 +832,7 @@ def perform_student(
             ]
         ):
             fail("Ngày nghị quyết đảng ủy không thể trước nghị quyết chi bộ")
-        total, present, yes = as_vote(data)
-        insert(
-            cursor,
-            "NQDANGUYCT",
-            [
-                "MaHV",
-                "SoNQ",
-                "NgayHop",
-                "TongSo",
-                "CoMat",
-                "TanThanh",
-                "TrangThaiDuyet",
-                "TepDinhKem",
-                "NguoiTao",
-            ],
-            [
-                student,
-                value(data, "SoNQ"),
-                as_date(data, "NgayHop"),
-                total,
-                present,
-                yes,
-                3,
-                attachment(data, student, True),
-                actor,
-            ],
-        )
+        insert_resolution(cursor, "NQDANGUYCT", student, data, actor)
     elif code == "3.6":
         need(cursor, "NQDANGUYCT", student, "nghị quyết đảng ủy chính thức")
         day = as_date(data, "NgayQD")
