@@ -134,6 +134,16 @@ def run():
         assert organizer.locator("#modal-form [name=NgayKetThuc]").is_visible()
         assert organizer.locator("#modal-form [name=LyDo]").is_visible()
         organizer.get_by_role("button", name="Hủy").click()
+        organizer.locator(".nav-link[data-page=cases]").click()
+        organizer.locator("#case-search").fill("HVDEMO04")
+        organizer.wait_for_function(
+            "document.querySelectorAll('#case-table tbody tr').length === 1"
+        )
+        if organizer.locator('[data-case="HVDEMO04"]').count():
+            organizer.locator('button[data-case="HVDEMO04"]').click()
+            organizer.get_by_role("heading", name="Chi tiết hồ sơ").wait_for()
+            assert organizer.locator('a[href*="/documents/QUYETDINH/"]').count() == 2
+            organizer.screenshot(path=str(output / "demo-case.png"), full_page=True)
         organizer.locator(".nav-link[data-page=events]").click()
         organizer.get_by_role("heading", name="Giám sát hệ thống").wait_for()
         organizer.locator(".nav-link[data-page=reports]").click()
