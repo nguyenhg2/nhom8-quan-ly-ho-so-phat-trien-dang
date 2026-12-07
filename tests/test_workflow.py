@@ -1374,8 +1374,8 @@ def test_non_admission_retention(clients):
         cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
         encrypted = "ENCRYPTBYKEY(KEY_GUID('HoSoAES'),CONVERT(NVARCHAR(MAX),?),1,CONVERT(VARBINARY(128),?))"
         cursor.execute(
-            f"INSERT LYLICH(MaHV,NgayNop,QueQuan,TonGiao,NoiO,LichSuBanThan,NguoiTao,KetLuanThamTra) "
-            f"VALUES(?,'2023-01-01',N'Hà Nội',{encrypted},{encrypted},{encrypted},N'test',N'Kết luận')",
+            f"INSERT LYLICH(MaHV,NgayNop,QueQuan,DanToc,TonGiao,NoiO,LichSuBanThan,HoanCanhKinhTe,NguoiTao,KetLuanThamTra) "
+            f"VALUES(?,'2023-01-01',N'Hà Nội',N'Kinh',{encrypted},{encrypted},{encrypted},{encrypted},N'test',N'Kết luận')",
             code,
             "Tôn giáo",
             code,
@@ -1383,11 +1383,15 @@ def test_non_admission_retention(clients):
             code,
             "Lịch sử",
             code,
+            "Hoàn cảnh kinh tế",
+            code,
         )
         cursor.execute(
-            f"INSERT CT_LYLICH(LyLichId,QuanHe,HoTen,TonGiaoTN) "
-            f"SELECT Id,N'Bố',N'Thân nhân',{encrypted} FROM LYLICH WHERE MaHV=?",
+            f"INSERT CT_LYLICH(LyLichId,QuanHe,HoTen,DanToc,TonGiaoTN,HoanCanhKinhTe) "
+            f"SELECT Id,N'Bố',N'Thân nhân',N'Kinh',{encrypted},{encrypted} FROM LYLICH WHERE MaHV=?",
             "Tôn giáo TN",
+            code,
+            "Kinh tế thân nhân",
             code,
             code,
         )
@@ -1403,8 +1407,8 @@ def test_non_admission_retention(clients):
             code,
         )
         cursor.execute(
-            f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,HinhThucKyLuat) "
-            f"VALUES(?,N'2023-2024',1,8,N'Giỏi',N'Tốt',{encrypted})",
+            f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen,HinhThucKyLuat) "
+            f"VALUES(?,N'2023-2024',1,8,N'Giỏi',N'Tốt','2024-01-01',{encrypted})",
             code,
             "Khiển trách",
             code,
@@ -1439,16 +1443,15 @@ def test_non_admission_retention(clients):
         cursor = connection.cursor()
         assert tuple(
             cursor.execute(
-                "SELECT TonGiao,NoiO,LichSuBanThan,KetLuanThamTra FROM LYLICH WHERE MaHV=?",
+                "SELECT DanToc,TonGiao,NoiO,LichSuBanThan,HoanCanhKinhTe,KetLuanThamTra FROM LYLICH WHERE MaHV=?",
                 code,
             ).fetchone()
-        ) == (None, None, None, None)
-        assert (
+        ) == (None, None, None, None, None, None)
+        assert tuple(
             cursor.execute(
-                "SELECT TonGiaoTN FROM CT_LYLICH WHERE HoTen=N'Thân nhân'"
-            ).fetchval()
-            is None
-        )
+                "SELECT DanToc,TonGiaoTN,HoanCanhKinhTe FROM CT_LYLICH WHERE HoTen=N'Thân nhân'"
+            ).fetchone()
+        ) == (None, None, None)
         assert tuple(
             cursor.execute(
                 "SELECT NoiDung,KetQua FROM CT_PHIEUXACMINH WHERE PhieuId=?", sheet
@@ -1460,12 +1463,11 @@ def test_non_admission_retention(clients):
             ).fetchval()
             is None
         )
-        assert (
+        assert tuple(
             cursor.execute(
-                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=?", code
-            ).fetchval()
-            is None
-        )
+                "SELECT KyLuatDen,HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=?", code
+            ).fetchone()
+        ) == (None, None)
     detail = ok(tochuc.get(f"/api/cases/{code}"))
     assert detail["closure"]["NgayXoaNhayCam"]
     assert detail["verification_details"][0]["NoiDung"] is None

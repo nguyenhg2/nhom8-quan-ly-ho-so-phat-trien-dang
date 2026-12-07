@@ -18,11 +18,13 @@ def purge_sensitive(user: dict) -> dict:
         for item in due:
             code = item["MaHV"]
             cursor.execute(
-                "UPDATE LYLICH SET TonGiao=NULL,NoiO=NULL,LichSuBanThan=NULL,KetLuanThamTra=NULL WHERE MaHV=?",
+                "UPDATE LYLICH SET DanToc=NULL,TonGiao=NULL,NoiO=NULL,LichSuBanThan=NULL,"
+                "HoanCanhKinhTe=NULL,KetLuanThamTra=NULL WHERE MaHV=?",
                 code,
             )
             cursor.execute(
-                "UPDATE r SET TonGiaoTN=NULL,NoiO=NULL,LichSuChinhTri=NULL "
+                "UPDATE r SET DanToc=NULL,TonGiaoTN=NULL,NoiO=NULL,LichSuChinhTri=NULL,"
+                "HoanCanhKinhTe=NULL "
                 "FROM CT_LYLICH r JOIN LYLICH l ON l.Id=r.LyLichId WHERE l.MaHV=?",
                 code,
             )
@@ -33,7 +35,8 @@ def purge_sensitive(user: dict) -> dict:
             )
             cursor.execute("UPDATE PHIEUXACMINH SET KetQua=NULL WHERE MaHV=?", code)
             cursor.execute(
-                "UPDATE KETQUAHTRL SET HinhThucKyLuat=NULL WHERE MaHV=?", code
+                "UPDATE KETQUAHTRL SET HinhThucKyLuat=NULL,KyLuatDen=NULL WHERE MaHV=?",
+                code,
             )
             cursor.execute(
                 "UPDATE HOSOKETTHUC SET NgayXoaNhayCam=SYSUTCDATETIME() WHERE MaHV=?",
