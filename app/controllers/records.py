@@ -9,7 +9,7 @@ from datetime import date
 import pyodbc
 from fastapi import Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from ..repositories.biodata import read_biodata
+from ..repositories.biodata import ENCRYPT, read_biodata
 from ..config import ROOT
 from ..repositories.database import all_rows, connect, one_row, transaction
 from ..services.workflow import (
@@ -212,6 +212,7 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                     if item.get("KyLuatDen")
                     else None
                 )
+                discipline_text = str(item.get("HinhThucKyLuat") or "").strip() or None
                 key = (student, year, semester)
                 if (
                     not student
@@ -220,6 +221,8 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                     or not 0 <= score <= 10
                     or not academic
                     or training not in ("Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc")
+                    or discipline_text is not None
+                    and len(discipline_text) > 300
                     or key in seen
                 ):
                     raise ValueError
@@ -229,7 +232,16 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                 if not person or person["DonVi"] != user["PhamViDonVi"]:
                     raise ValueError
                 prepared.append(
-                    (student, year, semester, score, academic, training, discipline)
+                    (
+                        student,
+                        year,
+                        semester,
+                        score,
+                        academic,
+                        training,
+                        discipline,
+                        discipline_text,
+                    )
                 )
                 seen.add(key)
             except (KeyError, TypeError, ValueError):
@@ -242,33 +254,50 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                         "error": "Dữ liệu sai, trùng hoặc học viên ngoài đơn vị",
                     }
                 )
-        for student, year, semester, score, academic, training, discipline in prepared:
-            existing = cursor.execute(
-                "SELECT Id FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=? AND HocKy=?",
+        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
+        try:
+            for (
                 student,
                 year,
                 semester,
-            ).fetchone()
-            if existing:
-                cursor.execute(
-                    "UPDATE KETQUAHTRL SET DiemTB=?,XepLoaiHT=?,XepLoaiRL=?,KyLuatDen=? WHERE Id=?",
-                    score,
-                    academic,
-                    training,
-                    discipline,
-                    existing[0],
-                )
-            else:
-                cursor.execute(
-                    "INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen) VALUES(?,?,?,?,?,?,?)",
+                score,
+                academic,
+                training,
+                discipline,
+                discipline_text,
+            ) in prepared:
+                existing = cursor.execute(
+                    "SELECT Id FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=? AND HocKy=?",
                     student,
                     year,
                     semester,
-                    score,
-                    academic,
-                    training,
-                    discipline,
-                )
+                ).fetchone()
+                if existing:
+                    cursor.execute(
+                        f"UPDATE KETQUAHTRL SET DiemTB=?,XepLoaiHT=?,XepLoaiRL=?,KyLuatDen=?,HinhThucKyLuat={ENCRYPT} WHERE Id=?",
+                        score,
+                        academic,
+                        training,
+                        discipline,
+                        discipline_text,
+                        student,
+                        existing[0],
+                    )
+                else:
+                    cursor.execute(
+                        f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen,HinhThucKyLuat) VALUES(?,?,?,?,?,?,?,{ENCRYPT})",
+                        student,
+                        year,
+                        semester,
+                        score,
+                        academic,
+                        training,
+                        discipline,
+                        discipline_text,
+                        student,
+                    )
+        finally:
+            cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
         audit(
             cursor,
             user,
@@ -669,17 +698,23 @@ def case_detail(code: str, user: dict = Depends(session)):
             if user["MaNhom"] != "canbo"
             else []
         )
-        verification_details = (
-            all_rows(
-                cursor.execute(
-                    "SELECT x.PhieuId,x.ThanNhanId,x.NoiDung,x.KetQua FROM CT_PHIEUXACMINH x "
-                    "JOIN PHIEUXACMINH p ON p.Id=x.PhieuId WHERE p.MaHV=? ORDER BY x.Id",
-                    code,
-                )
+        verification_details = []
+        if user["MaNhom"] == "tochuc":
+            cursor.execute(
+                "OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert"
             )
-            if user["MaNhom"] in ("chiuy", "tochuc")
-            else []
-        )
+            try:
+                verification_details = all_rows(
+                    cursor.execute(
+                        "SELECT x.PhieuId,x.ThanNhanId,"
+                        "CONVERT(NVARCHAR(MAX),DECRYPTBYKEY(x.NoiDung,1,CONVERT(VARBINARY(128),p.MaHV))) AS NoiDung,"
+                        "x.KetQua FROM CT_PHIEUXACMINH x JOIN PHIEUXACMINH p ON p.Id=x.PhieuId "
+                        "WHERE p.MaHV=? ORDER BY x.Id",
+                        code,
+                    )
+                )
+            finally:
+                cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
         appraisal_history = (
             all_rows(
                 cursor.execute(
@@ -702,12 +737,24 @@ def case_detail(code: str, user: dict = Depends(session)):
                 for item in amendments
                 if item["BangDuLieu"] in ("HOCVIEN", "DSNGUON")
             ]
-        results = all_rows(
+        result_fields = "NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen"
+        if user["MaNhom"] == "tochuc":
+            result_fields += ",CONVERT(NVARCHAR(MAX),DECRYPTBYKEY(HinhThucKyLuat,1,CONVERT(VARBINARY(128),MaHV))) AS HinhThucKyLuat"
             cursor.execute(
-                "SELECT NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen FROM KETQUAHTRL WHERE MaHV=? ORDER BY NamHoc DESC,HocKy DESC",
-                code,
+                "OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert"
             )
-        )
+        try:
+            results = all_rows(
+                cursor.execute(
+                    f"SELECT {result_fields} FROM KETQUAHTRL WHERE MaHV=? ORDER BY NamHoc DESC,HocKy DESC",
+                    code,
+                )
+            )
+        finally:
+            if user["MaNhom"] == "tochuc":
+                cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
+        if verification_details or any(x.get("HinhThucKyLuat") for x in results):
+            audit(cursor, user, "VIEW_SENSITIVE", "HOCVIEN", code)
         bio, relatives = None, []
         if user["MaNhom"] == "tochuc":
             bio, relatives = read_biodata(cursor, code)

@@ -78,6 +78,12 @@ async function renderCase() {
       "beforeend",
       `<section class="card section-card" style="margin-top:18px"><h2>Lịch sử thẩm định</h2>${item.appraisal_history.map((x) => `<div class="kv"><span>${dateText(x.NgayThamDinh)} · ${esc(x.NguoiTao)}</span><strong>${esc(x.KetQua)}${x.GhiChu ? ` · ${esc(x.GhiChu)}` : ""}</strong></div>`).join("")}</section>`,
     );
+  const discipline = item.results.filter((x) => x.HinhThucKyLuat);
+  if (discipline.length)
+    $("#content").insertAdjacentHTML(
+      "beforeend",
+      `<section class="card section-card" style="margin-top:18px"><h2>Thông tin kỷ luật</h2>${discipline.map((x) => `<div class="kv"><span>${esc(x.NamHoc)} · HK ${esc(x.HocKy)}</span><strong>${esc(x.HinhThucKyLuat)}</strong></div>`).join("")}</section>`,
+    );
   $("#content").insertAdjacentHTML("beforeend", renderCaseDocuments(item));
 }
 

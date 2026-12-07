@@ -28,6 +28,7 @@ STEPS = [
                 options=["Xuất sắc", "Tốt", "Khá", "Trung bình", "Yếu"],
             ),
             field("DiemChiHuy", "Điểm năng lực chỉ huy", "number", False),
+            field("HinhThucKyLuat", "Hình thức kỷ luật", "textarea", False),
             field("KyLuatDen", "Kỷ luật đến ngày", "date", False),
         ],
     },

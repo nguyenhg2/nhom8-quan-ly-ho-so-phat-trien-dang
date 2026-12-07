@@ -176,13 +176,13 @@ def collection_result_options(identity: int, user: dict = Depends(session)):
             ]
         rows = all_rows(
             cursor.execute(
-                "SELECT x.Id,p.SoPhieu,x.NoiDung FROM CT_PHIEUXACMINH x "
+                "SELECT x.Id,p.SoPhieu,x.KetQua FROM CT_PHIEUXACMINH x "
                 "JOIN PHIEUXACMINH p ON p.Id=x.PhieuId WHERE p.MaHV=? ORDER BY x.Id DESC",
                 request["MaHV"],
             )
         )
         return [
-            {"Id": row["Id"], "Label": f"{row['SoPhieu']} · {row['NoiDung'][:60]}"}
+            {"Id": row["Id"], "Label": f"{row['SoPhieu']} · {row['KetQua'][:60]}"}
             for row in rows
         ]
 

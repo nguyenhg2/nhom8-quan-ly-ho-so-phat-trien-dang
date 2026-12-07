@@ -12,7 +12,7 @@ os.environ["HTTT_DB_NAME"] = "HTTT_PTD_Test_" + uuid.uuid4().hex[:12]
 import pytest
 from fastapi.testclient import TestClient
 
-from app.repositories.database import connect, init_db
+from app.repositories.database import connect, init_db, run_script
 from app.main import app
 
 
@@ -139,6 +139,7 @@ def test_complete_case_and_controls(clients):
                         "DiemTB": 8.0,
                         "XepLoaiHT": "Giỏi",
                         "XepLoaiRL": "Tốt",
+                        "HinhThucKyLuat": "Cảnh cáo thử",
                     },
                     {
                         "MaHV": "HV000002",
@@ -161,6 +162,16 @@ def test_complete_case_and_controls(clients):
         )
     )
     assert bulk["saved"] == 1 and [x["row"] for x in bulk["errors"]] == [2, 3]
+    with connect() as connection:
+        bulk_cipher = (
+            connection.cursor()
+            .execute(
+                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=N'HV000010' AND NamHoc=N'2024-2025'"
+            )
+            .fetchval()
+        )
+        assert isinstance(bulk_cipher, bytes)
+        assert "Cảnh cáo thử".encode("utf-16le") not in bulk_cipher
     ok(
         post(
             canbo,
@@ -173,9 +184,39 @@ def test_complete_case_and_controls(clients):
                 "DiemChiHuy": "8.0",
                 "XepLoaiHT": "Giỏi",
                 "XepLoaiRL": "Tốt",
+                "HinhThucKyLuat": "Khiển trách thử",
             },
         )
     )
+    with connect() as connection:
+        encrypted_discipline = (
+            connection.cursor()
+            .execute(
+                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=N'2024-2025'",
+                target,
+            )
+            .fetchval()
+        )
+        assert isinstance(encrypted_discipline, bytes)
+        assert "Khiển trách thử".encode("utf-16le") not in encrypted_discipline
+    assert any(
+        item.get("HinhThucKyLuat") == "Khiển trách thử"
+        for item in ok(tochuc.get(f"/api/cases/{target}"))["results"]
+    )
+    assert all(
+        "HinhThucKyLuat" not in item
+        for item in ok(chiuy.get(f"/api/cases/{target}"))["results"]
+    )
+    with connect() as connection:
+        assert (
+            connection.cursor()
+            .execute(
+                "SELECT COUNT(*) FROM NHATKYTHAOTAC WHERE HanhDong=N'VIEW_SENSITIVE' AND MaDoiTuong=?",
+                target,
+            )
+            .fetchval()
+            >= 1
+        )
     criterion = ok(
         post(
             tochuc,
@@ -288,11 +329,14 @@ def test_complete_case_and_controls(clients):
             "INSERT PHIEUXACMINH(MaHV,SoPhieu,NgayLap,KetQua,NguoiTao) OUTPUT inserted.Id VALUES(N'HV000002',N'XM-khac','2025-02-10',N'Đạt',N'tochuc1')"
         )
         other_sheet = cursor.fetchone()[0]
+        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
         cursor.execute(
-            "INSERT CT_PHIEUXACMINH(PhieuId,NoiDung,KetQua) OUTPUT inserted.Id VALUES(?,N'Ngoài đơn vị',N'Đạt')",
+            "INSERT CT_PHIEUXACMINH(PhieuId,NoiDung,KetQua) OUTPUT inserted.Id "
+            "VALUES(?,ENCRYPTBYKEY(KEY_GUID('HoSoAES'),N'Ngoài đơn vị',1,CONVERT(VARBINARY(128),N'HV000002')),N'Đạt')",
             other_sheet,
         )
         other_detail = cursor.fetchone()[0]
+        cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
     assert (
         patch(
             tochuc,
@@ -596,15 +640,31 @@ def test_complete_case_and_controls(clients):
         ok(tochuc.get(f"/api/cases/{target}"))["verification_details"][0]["KetQua"]
         == "Phù hợp"
     )
+    assert (
+        ok(tochuc.get(f"/api/cases/{target}"))["verification_details"][0]["NoiDung"]
+        == "Xác minh nơi cư trú"
+    )
+    assert ok(chiuy.get(f"/api/cases/{target}"))["verification_details"] == []
     with connect() as connection:
-        detail_id = (
-            connection.cursor()
-            .execute(
-                "SELECT TOP 1 x.Id FROM CT_PHIEUXACMINH x JOIN PHIEUXACMINH p ON p.Id=x.PhieuId WHERE p.MaHV=?",
-                target,
-            )
-            .fetchval()
+        cursor = connection.cursor()
+        detail_id = cursor.execute(
+            "SELECT TOP 1 x.Id FROM CT_PHIEUXACMINH x JOIN PHIEUXACMINH p ON p.Id=x.PhieuId WHERE p.MaHV=?",
+            target,
+        ).fetchval()
+        ciphertext = cursor.execute(
+            "SELECT NoiDung FROM CT_PHIEUXACMINH WHERE Id=?", detail_id
+        ).fetchval()
+        assert isinstance(ciphertext, bytes)
+        assert "Xác minh nơi cư trú".encode("utf-16le") not in ciphertext
+        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
+        assert (
+            cursor.execute(
+                "SELECT DECRYPTBYKEY(NoiDung,1,CONVERT(VARBINARY(128),N'HV000002')) FROM CT_PHIEUXACMINH WHERE Id=?",
+                detail_id,
+            ).fetchval()
+            is None
         )
+        cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
     assert any(
         item["Id"] == detail_id
         for item in ok(tochuc.get(f"/api/collection-requests/{collection_id}/results"))
@@ -1242,6 +1302,65 @@ def test_migrations_only_run_once(clients):
             "SELECT COL_LENGTH('CT_LYLICH','HoanCanhKinhTe')"
         ).fetchval()
         assert cursor.execute("SELECT COL_LENGTH('LYLICH','DanToc')").fetchval()
+
+
+def test_sensitive_migration_encrypts_existing_verification():
+    database = "HTTT_PTD_Migration_" + uuid.uuid4().hex[:12]
+    root = Path(__file__).resolve().parents[1]
+    with connect("master", autocommit=True) as master:
+        master.cursor().execute(f"CREATE DATABASE [{database}]")
+    try:
+        with connect(database) as connection:
+            cursor = connection.cursor()
+            run_script(cursor, root / "db" / "schema.sql")
+            cursor.execute(
+                "CREATE MASTER KEY ENCRYPTION BY PASSWORD='TestOnly!123456789'"
+            )
+            cursor.execute("CREATE CERTIFICATE HoSoCert WITH SUBJECT=N'Test only'")
+            cursor.execute(
+                "CREATE SYMMETRIC KEY HoSoAES WITH ALGORITHM=AES_256 ENCRYPTION BY CERTIFICATE HoSoCert"
+            )
+            cursor.execute(
+                "INSERT HOCVIEN(MaHV,HoTen,DonVi) VALUES(N'HVMIG',N'Học viên thử',N'D1')"
+            )
+            cursor.execute(
+                "INSERT PHIEUXACMINH(MaHV,SoPhieu,NgayLap,NguoiTao) OUTPUT inserted.Id "
+                "VALUES(N'HVMIG',N'XM-OLD','2024-01-01',N'test')"
+            )
+            sheet = cursor.fetchone()[0]
+            cursor.execute(
+                "INSERT CT_PHIEUXACMINH(PhieuId,NoiDung,KetQua) VALUES(?,N'Nội dung cũ',N'Phù hợp')",
+                sheet,
+            )
+        with connect(database) as connection:
+            cursor = connection.cursor()
+            run_script(
+                cursor, root / "db" / "migrations" / "010_sensitive_verification.sql"
+            )
+            ciphertext = cursor.execute(
+                "SELECT NoiDung FROM CT_PHIEUXACMINH WHERE PhieuId=?", sheet
+            ).fetchval()
+            assert isinstance(ciphertext, bytes)
+            assert "Nội dung cũ".encode("utf-16le") not in ciphertext
+            cursor.execute(
+                "OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert"
+            )
+            assert (
+                cursor.execute(
+                    "SELECT CONVERT(NVARCHAR(MAX),DECRYPTBYKEY(NoiDung,1,CONVERT(VARBINARY(128),N'HVMIG'))) "
+                    "FROM CT_PHIEUXACMINH WHERE PhieuId=?",
+                    sheet,
+                ).fetchval()
+                == "Nội dung cũ"
+            )
+            cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
+    finally:
+        with connect("master", autocommit=True) as master:
+            cursor = master.cursor()
+            cursor.execute(
+                f"ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"
+            )
+            cursor.execute(f"DROP DATABASE [{database}]")
 
 
 def test_encrypted_backup_restores(clients):

@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 
-from ..repositories.biodata import save_biodata
+from ..repositories.biodata import ENCRYPT, save_biodata
 from ..config import ROOT
 from ..repositories.database import one_row
 from ..models.steps import STEP_BY_CODE
@@ -497,20 +497,33 @@ def perform_student(
             command_score,
             as_date(data, "KyLuatDen", False),
         )
-        if existing:
-            cursor.execute(
-                "UPDATE KETQUAHTRL SET DiemTB=?, XepLoaiHT=?, XepLoaiRL=?, DiemChiHuy=?, KyLuatDen=? WHERE Id=?",
-                *values,
-                existing["Id"],
-            )
-        else:
-            cursor.execute(
-                "INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy,KyLuatDen) VALUES(?,?,?,?,?,?,?,?)",
-                student,
-                value(data, "NamHoc"),
-                semester,
-                *values,
-            )
+        discipline_text = value(data, "HinhThucKyLuat", False)
+        if discipline_text is not None and (
+            not isinstance(discipline_text, str) or len(discipline_text) > 300
+        ):
+            fail("Hình thức kỷ luật tối đa 300 ký tự")
+        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
+        try:
+            if existing:
+                cursor.execute(
+                    f"UPDATE KETQUAHTRL SET DiemTB=?, XepLoaiHT=?, XepLoaiRL=?, DiemChiHuy=?, KyLuatDen=?,HinhThucKyLuat={ENCRYPT} WHERE Id=?",
+                    *values,
+                    discipline_text,
+                    student,
+                    existing["Id"],
+                )
+            else:
+                cursor.execute(
+                    f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy,KyLuatDen,HinhThucKyLuat) VALUES(?,?,?,?,?,?,?,?,{ENCRYPT})",
+                    student,
+                    value(data, "NamHoc"),
+                    semester,
+                    *values,
+                    discipline_text,
+                    student,
+                )
+        finally:
+            cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
     elif code == "1.4":
         source_member(cursor, student)
         insert(
@@ -581,32 +594,33 @@ def perform_student(
             actor,
         )
         verification_id = cursor.fetchone()[0]
-        for detail in details:
-            if not isinstance(detail, dict):
-                fail("Mỗi chi tiết xác minh phải là một đối tượng JSON")
-            relative_id = detail.get("ThanNhanId")
-            if relative_id is not None:
-                try:
-                    relative_id = int(relative_id)
-                except (TypeError, ValueError):
-                    fail("Mã thân nhân không hợp lệ")
-                if not cursor.execute(
-                    "SELECT 1 FROM CT_LYLICH r JOIN LYLICH l ON l.Id=r.LyLichId WHERE r.Id=? AND l.MaHV=?",
-                    relative_id,
-                    student,
-                ).fetchone():
-                    fail("Thân nhân không thuộc lý lịch học viên")
-            insert(
-                cursor,
-                "CT_PHIEUXACMINH",
-                ["PhieuId", "ThanNhanId", "NoiDung", "KetQua"],
-                [
+        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
+        try:
+            for detail in details:
+                if not isinstance(detail, dict):
+                    fail("Mỗi chi tiết xác minh phải là một đối tượng JSON")
+                relative_id = detail.get("ThanNhanId")
+                if relative_id is not None:
+                    try:
+                        relative_id = int(relative_id)
+                    except (TypeError, ValueError):
+                        fail("Mã thân nhân không hợp lệ")
+                    if not cursor.execute(
+                        "SELECT 1 FROM CT_LYLICH r JOIN LYLICH l ON l.Id=r.LyLichId WHERE r.Id=? AND l.MaHV=?",
+                        relative_id,
+                        student,
+                    ).fetchone():
+                        fail("Thân nhân không thuộc lý lịch học viên")
+                cursor.execute(
+                    f"INSERT CT_PHIEUXACMINH(PhieuId,ThanNhanId,NoiDung,KetQua) VALUES(?,?,{ENCRYPT},?)",
                     verification_id,
                     relative_id,
                     value(detail, "NoiDung"),
+                    student,
                     value(detail, "KetQua"),
-                ],
-            )
+                )
+        finally:
+            cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
     elif code == "2.2":
         need(cursor, "PHIEUXACMINH", student, "phiếu thẩm tra")
         verification = row(
