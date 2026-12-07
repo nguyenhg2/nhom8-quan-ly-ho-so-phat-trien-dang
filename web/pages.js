@@ -78,6 +78,72 @@ async function renderCase() {
       "beforeend",
       `<section class="card section-card" style="margin-top:18px"><h2>Lịch sử thẩm định</h2>${item.appraisal_history.map((x) => `<div class="kv"><span>${dateText(x.NgayThamDinh)} · ${esc(x.NguoiTao)}</span><strong>${esc(x.KetQua)}${x.GhiChu ? ` · ${esc(x.GhiChu)}` : ""}</strong></div>`).join("")}</section>`,
     );
+  $("#content").insertAdjacentHTML("beforeend", renderCaseDocuments(item));
+}
+
+const caseFieldLabels = {
+  SoGiay: "Số giấy",
+  SoNQ: "Số nghị quyết",
+  SoPhieu: "Số phiếu",
+  NgayCap: "Ngày cấp",
+  NgayNop: "Ngày nộp",
+  NgayLap: "Ngày lập",
+  NgayNQ: "Ngày nghị quyết",
+  NgayGT: "Ngày giới thiệu",
+  NgayHop: "Ngày họp",
+  NgayThamTra: "Ngày thẩm tra",
+  NgayThamDinh: "Ngày thẩm định",
+  NgayLe: "Ngày lễ",
+  MaDV: "Mã đảng viên",
+  MaDVGiupDo: "Đảng viên giúp đỡ",
+  TongSo: "Tổng số",
+  CoMat: "Có mặt",
+  TanThanh: "Tán thành",
+  TyLeTanThanh: "Tỷ lệ tán thành",
+  KetQua: "Kết quả",
+  KetLuan: "Kết luận",
+  KetLuanThamTra: "Kết luận thẩm tra",
+  QueQuan: "Quê quán",
+  DanToc: "Dân tộc",
+  DeNghi: "Đề nghị",
+  GhiChu: "Ghi chú",
+};
+function renderCaseDocuments(item) {
+  const cards = Object.entries(item.steps).flatMap(([tableName, records]) =>
+    records.map((record) => {
+      const code = Object.keys(stepTable).find(
+        (key) => stepTable[key] === tableName,
+      );
+      const title =
+        state.meta?.all_steps.find((step) => step.code === code)?.title ||
+        tableName;
+      const fields = Object.entries(record)
+        .filter(
+          ([key, value]) =>
+            !["Id", "PhienBan", "TrangThaiDuyet", "TepDinhKem"].includes(key) &&
+            value != null &&
+            value !== "",
+        )
+        .map(([key, value]) => {
+          const shown =
+            key === "TyLeTanThanh"
+              ? `${(Number(value) * 100).toFixed(1)}%`
+              : /^\d{4}-\d{2}-\d{2}$/.test(String(value))
+                ? dateText(value)
+                : esc(value);
+          return `<div class="kv"><span>${esc(caseFieldLabels[key] || key)}</span><strong>${shown}</strong></div>`;
+        })
+        .join("");
+      const file =
+        record.TepDinhKem && state.user.MaNhom !== "hocvien"
+          ? `<p><a class="row-link" href="/api/files/${encodeURIComponent(record.TepDinhKem)}" target="_blank" rel="noopener">Mở tệp đính kèm</a></p>`
+          : "";
+      return `<section class="card section-card" style="margin-top:18px"><h2>${esc(title)}</h2>${fields}${file}</section>`;
+    }),
+  );
+  return cards.length
+    ? `<div class="case-documents">${cards.join("")}</div>`
+    : "";
 }
 async function renderCases() {
   const rows = await api("/api/cases");
@@ -213,7 +279,8 @@ async function renderStudents() {
         esc(x.KhoaHoc),
         pill(x.TrangThai),
         state.user.MaNhom === "canbo"
-          ? button("Sửa", `edit-student:${x.MaHV}`) + button("Xóa", `delete-student:${x.MaHV}`)
+          ? button("Sửa", `edit-student:${x.MaHV}`) +
+            button("Xóa", `delete-student:${x.MaHV}`)
           : "",
       ]),
     );
@@ -239,7 +306,8 @@ async function renderMembers() {
         pill(x.TrangThai),
         dateText(x.NgayChinhThuc),
         state.user.MaNhom === "chiuy"
-          ? button("Sửa", `edit-member:${x.MaDV}`) + button("Xóa", `delete-member:${x.MaDV}`)
+          ? button("Sửa", `edit-member:${x.MaDV}`) +
+            button("Xóa", `delete-member:${x.MaDV}`)
           : "",
       ]),
     );
@@ -554,7 +622,15 @@ async function renderPlans() {
     "beforeend",
     `<div class="table-head" style="margin-top:22px"><h2>Chỉ số nguồn theo đơn vị</h2></div>` +
       table(
-        ["Năm học", "Đơn vị", "Học viên", "Đạt tiêu chí", "Trong nguồn", "Chỉ tiêu", "Tỷ lệ đạt chỉ tiêu"],
+        [
+          "Năm học",
+          "Đơn vị",
+          "Học viên",
+          "Đạt tiêu chí",
+          "Trong nguồn",
+          "Chỉ tiêu",
+          "Tỷ lệ đạt chỉ tiêu",
+        ],
         indicators.map((x) => [
           esc(x.NamHoc),
           esc(x.DonVi),

@@ -1138,6 +1138,9 @@ select {
     box-shadow: none;
     border: 1px solid #d4d4d4;
   }
+  .case-documents .card {
+    break-inside: avoid;
+  }
   .data-table {
     white-space: normal;
   }

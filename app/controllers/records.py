@@ -610,7 +610,8 @@ CASE_READ = {
     "canbo": {"GIAYCNBD"},
     "chiuy": set(CASE_FIELDS) - {"THAMDINH"},
     "tochuc": set(CASE_FIELDS),
-    "hocvien": set(CASE_FIELDS) - {"PHIEUXACMINH", "THAMDINH"},
+    "hocvien": set(CASE_FIELDS)
+    - {"PHIEUXACMINH", "THAMDINH", "TONGHOPYKIEN", "BANNHANXET", "TONGHOPYKIENDB"},
 }
 FILE_TABLES = {table for table, fields in CASE_FIELDS.items() if "TepDinhKem" in fields}
 

@@ -878,7 +878,13 @@ def test_complete_case_and_controls(clients):
             {"TrangThai": "Chấp thuận", "LyDoXuLy": "Đã đối chiếu danh sách lớp"},
         )
     )
+    with connect() as connection:
+        connection.cursor().execute(
+            "INSERT TONGHOPYKIEN(MaHV,NgayLap,YKienDoan,YKienCuTru,KetLuan,NguoiTao) VALUES(N'HV000001','2026-01-01',N'Ý kiến nội bộ',N'Ý kiến nội bộ',N'Cần xác minh','chiuy1')"
+        )
+    assert ok(chiuy.get("/api/cases/HV000001"))["steps"]["TONGHOPYKIEN"]
     own = ok(hocvien.get("/api/cases/HV000001"))
+    assert own["steps"]["TONGHOPYKIEN"] == []
     assert own["student"]["Lop"] == "CNTT9"
     assert any(
         item["Id"] == correction and item["NoiDungDeNghi"] == "CNTT9"
