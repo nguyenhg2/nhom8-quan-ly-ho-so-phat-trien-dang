@@ -1,0 +1,640 @@
+"""Students, dossiers, workflow actions, attachments, and offline sync."""
+
+from __future__ import annotations
+import hashlib
+import json
+import re
+import uuid
+from datetime import date
+from fastapi import Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from .biodata import read_biodata
+from .config import ROOT
+from .db import all_rows, connect, one_row, transaction
+from .workflow import (
+    REVIEW_RANK,
+    audit,
+    fail,
+    perform,
+    source_eligible,
+    student_row,
+    validate_source_candidates,
+)
+from fastapi import APIRouter
+from .api_auth import csrf, role, session
+
+router = APIRouter()
+
+
+@router.get("/api/students")
+def students(q: str = "", user: dict = Depends(session)):
+    query = "SELECT TOP 200 MaHV,HoTen,DonVi,Lop,KhoaHoc,TrangThai FROM HOCVIEN WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
+    params: list = [f"%{q[:60]}%", f"%{q[:60]}%"]
+    if user["MaNhom"] in ("canbo", "chiuy"):
+        query += " AND DonVi=?"
+        params.append(user["PhamViDonVi"])
+    if user["MaNhom"] == "hocvien":
+        query += " AND MaHV=?"
+        params.append(user["MaHV"])
+    query += " ORDER BY MaHV"
+    with connect() as connection:
+        return all_rows(connection.cursor().execute(query, *params))
+
+
+@router.post("/api/students")
+def create_student(data: dict, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    code = str(data.get("MaHV", "")).strip()
+    name = str(data.get("HoTen", "")).strip()
+    if not re.fullmatch(r"[A-Z0-9-]{3,20}", code) or not name:
+        fail("Cần mã học viên hợp lệ và họ tên")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        if cursor.execute("SELECT 1 FROM HOCVIEN WHERE MaHV=?", code).fetchone():
+            fail("Mã học viên đã tồn tại", 409)
+        cursor.execute(
+            "INSERT HOCVIEN(MaHV,HoTen,DonVi,Lop,KhoaHoc,NgaySinh) VALUES(?,?,?,?,?,?)",
+            code,
+            name,
+            user["PhamViDonVi"],
+            data.get("Lop"),
+            data.get("KhoaHoc"),
+            data.get("NgaySinh"),
+        )
+        audit(cursor, user, "CREATE", "HOCVIEN", code)
+    return {"ok": True, "MaHV": code}
+
+
+@router.patch("/api/students/{code}")
+def edit_student(code: str, data: dict, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        student_row(cursor, code, user)
+        name = str(data.get("HoTen", "")).strip()
+        if not name:
+            fail("Họ tên không được để trống")
+        cursor.execute(
+            "UPDATE HOCVIEN SET HoTen=?,Lop=?,KhoaHoc=? WHERE MaHV=?",
+            name,
+            data.get("Lop"),
+            data.get("KhoaHoc"),
+            code,
+        )
+        audit(cursor, user, "UPDATE", "HOCVIEN", code)
+    return {"ok": True}
+
+
+@router.get("/api/members")
+def members(user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    with connect() as connection:
+        if user["MaNhom"] in ("canbo", "chiuy"):
+            return all_rows(
+                connection.cursor().execute(
+                    "SELECT MaDV,HoTen,DonVi,TrangThai,NgayChinhThuc FROM DANGVIEN WHERE DonVi=? ORDER BY MaDV",
+                    user["PhamViDonVi"],
+                )
+            )
+        return all_rows(
+            connection.cursor().execute(
+                "SELECT MaDV,HoTen,DonVi,TrangThai,NgayChinhThuc FROM DANGVIEN ORDER BY MaDV"
+            )
+        )
+
+
+@router.post("/api/members")
+def create_member(data: dict, user: dict = Depends(csrf)):
+    role(user, "chiuy")
+    code = str(data.get("MaDV", "")).strip()
+    name = str(data.get("HoTen", "")).strip()
+    if not re.fullmatch(r"[A-Z0-9-]{3,20}", code) or not name:
+        fail("Cần mã đảng viên hợp lệ và họ tên")
+    try:
+        official = date.fromisoformat(data["NgayChinhThuc"])
+        together = date.fromisoformat(data["NgayBatDauCungHoc"])
+    except (KeyError, TypeError, ValueError):
+        fail("Cần ngày chính thức và ngày bắt đầu cùng học tập")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        if cursor.execute("SELECT 1 FROM DANGVIEN WHERE MaDV=?", code).fetchone():
+            fail("Mã đảng viên đã tồn tại", 409)
+        cursor.execute(
+            "INSERT DANGVIEN(MaDV,HoTen,DonVi,NgayChinhThuc,NgayBatDauCungHoc,TrangThai) VALUES(?,?,?,?,?,N'Chính thức')",
+            code,
+            name,
+            user["PhamViDonVi"],
+            official,
+            together,
+        )
+        audit(cursor, user, "CREATE", "DANGVIEN", code)
+    return {"ok": True, "MaDV": code}
+
+
+@router.patch("/api/members/{code}")
+def edit_member(code: str, data: dict, user: dict = Depends(csrf)):
+    role(user, "chiuy")
+    name = str(data.get("HoTen", "")).strip()
+    if not name:
+        fail("Họ tên không được để trống")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "UPDATE DANGVIEN SET HoTen=? WHERE MaDV=? AND DonVi=?",
+            name,
+            code,
+            user["PhamViDonVi"],
+        )
+        if cursor.rowcount != 1:
+            fail("Không tìm thấy đảng viên trong đơn vị", 404)
+        audit(cursor, user, "UPDATE", "DANGVIEN", code)
+    return {"ok": True}
+
+
+@router.post("/api/results/bulk")
+def bulk_results(data: dict, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    records = data.get("rows")
+    if not isinstance(records, list) or not 1 <= len(records) <= 1000:
+        fail("Tệp cần từ 1 đến 1.000 dòng")
+    prepared, errors, seen = [], [], set()
+    with transaction() as connection:
+        cursor = connection.cursor()
+        for number, item in enumerate(records, 1):
+            try:
+                student = str(item["MaHV"]).strip()
+                year = str(item["NamHoc"]).strip()
+                semester = int(item["HocKy"])
+                score = float(item["DiemTB"])
+                training = str(item["XepLoaiRL"]).strip()
+                academic = str(item["XepLoaiHT"]).strip()
+                discipline = (
+                    date.fromisoformat(item["KyLuatDen"])
+                    if item.get("KyLuatDen")
+                    else None
+                )
+                key = (student, year, semester)
+                if (
+                    not student
+                    or not year
+                    or semester not in (1, 2)
+                    or not 0 <= score <= 10
+                    or not academic
+                    or training not in ("Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc")
+                    or key in seen
+                ):
+                    raise ValueError
+                person = one_row(
+                    cursor.execute("SELECT DonVi FROM HOCVIEN WHERE MaHV=?", student)
+                )
+                if not person or person["DonVi"] != user["PhamViDonVi"]:
+                    raise ValueError
+                prepared.append(
+                    (student, year, semester, score, academic, training, discipline)
+                )
+                seen.add(key)
+            except (KeyError, TypeError, ValueError):
+                errors.append(
+                    {
+                        "row": number,
+                        "MaHV": (
+                            str(item.get("MaHV", "")) if isinstance(item, dict) else ""
+                        ),
+                        "error": "Dữ liệu sai, trùng hoặc học viên ngoài đơn vị",
+                    }
+                )
+        for student, year, semester, score, academic, training, discipline in prepared:
+            existing = cursor.execute(
+                "SELECT Id FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=? AND HocKy=?",
+                student,
+                year,
+                semester,
+            ).fetchone()
+            if existing:
+                cursor.execute(
+                    "UPDATE KETQUAHTRL SET DiemTB=?,XepLoaiHT=?,XepLoaiRL=?,KyLuatDen=? WHERE Id=?",
+                    score,
+                    academic,
+                    training,
+                    discipline,
+                    existing[0],
+                )
+            else:
+                cursor.execute(
+                    "INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen) VALUES(?,?,?,?,?,?,?)",
+                    student,
+                    year,
+                    semester,
+                    score,
+                    academic,
+                    training,
+                    discipline,
+                )
+        audit(
+            cursor,
+            user,
+            "BULK_RESULTS",
+            "KETQUAHTRL",
+            str(len(prepared)),
+            f"{len(errors)} dòng lỗi",
+        )
+        if errors:
+            cursor.execute(
+                "INSERT SUKIENGIAMSAT(NguoiDungId,LoaiSuKien,MucDo,NoiDung) VALUES(?,N'Dữ liệu nhập lỗi',1,?)",
+                user["Id"],
+                f"Nhập kết quả theo lô có {len(errors)} dòng sai",
+            )
+    return {"saved": len(prepared), "errors": errors}
+
+
+@router.get("/api/source-lists")
+def source_lists(user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    query = "SELECT d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.TrangThaiDuyet,d.YKien,d.PhienBan,COUNT(c.Id) AS SoHocVien,STRING_AGG(CONVERT(NVARCHAR(MAX),c.MaHV),N',') AS MaHVList FROM DSNGUON d LEFT JOIN CT_DSNGUON c ON c.DsNguonId=d.Id"
+    params = []
+    if user["MaNhom"] != "tochuc":
+        query += " WHERE d.DonVi=?"
+        params.append(user["PhamViDonVi"])
+    query += " GROUP BY d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.TrangThaiDuyet,d.YKien,d.PhienBan ORDER BY d.Id DESC"
+    with connect() as connection:
+        return all_rows(connection.cursor().execute(query, *params))
+
+
+@router.patch("/api/source-lists/{identity}")
+def edit_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    codes = [
+        code.strip()
+        for code in str(data.get("MaHVList", "")).split(",")
+        if code.strip()
+    ]
+    if not codes or len(set(codes)) != len(codes):
+        fail("Danh sách cần mã học viên không trùng")
+    try:
+        version = bytes.fromhex(data["PhienBan"])
+    except (KeyError, TypeError, ValueError):
+        fail("Thiếu phiên bản danh sách")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        current = one_row(
+            cursor.execute(
+                "SELECT DonVi,NamHoc,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK) WHERE Id=?",
+                identity,
+            )
+        )
+        if not current or current["DonVi"] != user["PhamViDonVi"]:
+            fail("Không tìm thấy danh sách trong đơn vị", 404)
+        if current["TrangThaiDuyet"] == 3:
+            fail("Danh sách đã duyệt không thể sửa")
+        if current["PhienBan"] != version.hex():
+            fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
+        validate_source_candidates(cursor, codes, current["NamHoc"], user)
+        cursor.execute("DELETE CT_DSNGUON WHERE DsNguonId=?", identity)
+        cursor.executemany(
+            "INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(?,?)",
+            [(identity, code) for code in codes],
+        )
+        cursor.execute(
+            "UPDATE DSNGUON SET TrangThaiDuyet=0,YKien=NULL,NgayDuyet=NULL WHERE Id=? AND PhienBan=?",
+            identity,
+            version,
+        )
+        if cursor.rowcount != 1:
+            fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
+        audit(
+            cursor, user, "UPDATE", "DSNGUON", str(identity), f"{len(codes)} học viên"
+        )
+    return {"ok": True, "count": len(codes)}
+
+
+@router.get("/api/candidates")
+def candidates(year: str, user: dict = Depends(session)):
+    role(user, "canbo")
+    with connect() as connection:
+        cursor = connection.cursor()
+        criteria = one_row(
+            cursor.execute(
+                "SELECT TOP 1 DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu,BieuThuc FROM TIEUCHIXET WHERE NamHoc=? AND TrangThaiDuyet=3 ORDER BY Id DESC",
+                year,
+            )
+        )
+        if not criteria:
+            return {"criteria": None, "items": []}
+        records = all_rows(
+            cursor.execute(
+                "SELECT h.MaHV,h.HoTen,h.DonVi,k.DiemTB,k.DiemChiHuy,k.XepLoaiRL,k.KyLuatDen "
+                "FROM HOCVIEN h JOIN KETQUAHTRL k ON k.MaHV=h.MaHV "
+                "WHERE h.DonVi=? AND k.NamHoc=? AND k.HocKy=(SELECT MAX(k2.HocKy) FROM KETQUAHTRL k2 WHERE k2.MaHV=h.MaHV AND k2.NamHoc=k.NamHoc) "
+                "ORDER BY k.DiemTB DESC",
+                user["PhamViDonVi"],
+                year,
+            )
+        )
+    for record in records:
+        record["eligible"] = source_eligible(record, criteria)
+    records.sort(
+        key=lambda item: (
+            -item["DiemTB"],
+            -(item["DiemChiHuy"] or 0),
+            -REVIEW_RANK.get(item["XepLoaiRL"], -1),
+            item["MaHV"],
+        )
+    )
+    return {"criteria": criteria, "items": records}
+
+
+@router.post("/api/actions/{code}")
+def run_action(code: str, data: dict, user: dict = Depends(csrf)):
+    with transaction() as connection:
+        return perform(connection.cursor(), code, data, user)
+
+
+OFFLINE_STEPS = {
+    "1.2",
+    "1.4",
+    "1.5",
+    "1.6",
+    "2.1",
+    "2.3",
+    "2.5",
+    "2.8",
+    "3.1",
+    "3.2",
+    "3.3",
+}
+
+
+@router.post("/api/offline-sync")
+def offline_sync(packet: dict, user: dict = Depends(csrf)):
+    code, client_id, data = packet.get("code"), packet.get("id"), packet.get("data")
+    if (
+        code not in OFFLINE_STEPS
+        or not isinstance(client_id, str)
+        or not re.fullmatch(r"[0-9a-f-]{36}", client_id)
+        or not isinstance(data, dict)
+    ):
+        fail("Gói đồng bộ không hợp lệ")
+    payload_hash = hashlib.sha256(
+        json.dumps(data, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    try:
+        with transaction() as connection:
+            cursor = connection.cursor()
+            existing = one_row(
+                cursor.execute(
+                    "SELECT NguoiDungId,TrangThai,DuLieu,Loi FROM HANGDOIDONGBO WHERE ClientId=?",
+                    client_id,
+                )
+            )
+            if existing:
+                if (
+                    existing["NguoiDungId"] != user["Id"]
+                    or existing["DuLieu"] != payload_hash
+                ):
+                    fail("Mã thao tác đã được dùng cho nội dung khác", 409)
+                if existing["TrangThai"] == "Đã áp dụng":
+                    return {"ok": True, "duplicate": True}
+                fail(existing["Loi"] or "Thao tác đang xung đột", 409)
+            cursor.execute(
+                "INSERT HANGDOIDONGBO(NguoiDungId,LoaiTacVu,DuLieu,TrangThai,ClientId) VALUES(?,?,?,N'Đang xử lý',?)",
+                user["Id"],
+                code,
+                payload_hash,
+                client_id,
+            )
+            result = perform(cursor, code, data, user)
+            cursor.execute(
+                "UPDATE HANGDOIDONGBO SET TrangThai=N'Đã áp dụng' WHERE ClientId=?",
+                client_id,
+            )
+            return {"ok": True, "result": result}
+    except HTTPException as error:
+        if error.status_code == 409 and "Mã thao tác" in str(error.detail):
+            raise
+        with transaction() as connection:
+            cursor = connection.cursor()
+            if not cursor.execute(
+                "SELECT 1 FROM HANGDOIDONGBO WHERE ClientId=?", client_id
+            ).fetchone():
+                cursor.execute(
+                    "INSERT HANGDOIDONGBO(NguoiDungId,LoaiTacVu,DuLieu,TrangThai,ClientId,Loi) VALUES(?,?,?,N'Xung đột',?,?)",
+                    user["Id"],
+                    code,
+                    payload_hash,
+                    client_id,
+                    str(error.detail)[:500],
+                )
+                audit(
+                    cursor,
+                    user,
+                    "SYNC_CONFLICT",
+                    "HANGDOIDONGBO",
+                    client_id,
+                    str(error.detail)[:500],
+                )
+        fail("Thao tác cần cán bộ xem lại: " + str(error.detail), 409)
+
+
+@router.get("/api/offline-sync")
+def offline_sync_history(user: dict = Depends(session)):
+    with connect() as connection:
+        return all_rows(
+            connection.cursor().execute(
+                "SELECT TOP 100 ClientId,LoaiTacVu,TrangThai,Loi,NgayTao FROM HANGDOIDONGBO WHERE NguoiDungId=? ORDER BY Id DESC",
+                user["Id"],
+            )
+        )
+
+
+RESOLUTION_FIELDS = (
+    "SoNQ,NgayHop,TongSo,CoMat,TanThanh,TyLeTanThanh,TrangThaiDuyet,TepDinhKem"
+)
+CASE_FIELDS = {
+    "GIAYCNBD": "SoGiay,NgayCap,TepDinhKem",
+    "DONXIN": "NgayNop,TepDinhKem",
+    "LYLICH": "NgayNop,QueQuan,DanToc,NgayThamTra,KetLuanThamTra",
+    "NQGIOITHIEUDOAN": "SoNQ,NgayNQ,TepDinhKem",
+    "GIAYGT": "MaDV,NgayGT,TepDinhKem",
+    "PHIEUXACMINH": "SoPhieu,NgayLap,KetQua,TepDinhKem",
+    "TONGHOPYKIEN": "NgayLap,KetLuan",
+    "NQKETNAP": RESOLUTION_FIELDS,
+    "THAMDINH": "NgayThamDinh,KetQua,GhiChu",
+    "NQDANGUYKN": RESOLUTION_FIELDS,
+    "LEKETNAP": "NgayLe,MaDVGiupDo",
+    "BANTUKD": "NgayNop,TepDinhKem",
+    "BANNHANXET": "NgayLap,MaDV,DeNghi",
+    "TONGHOPYKIENDB": "NgayLap",
+    "NQCHINHTHUC": RESOLUTION_FIELDS,
+    "NQDANGUYCT": RESOLUTION_FIELDS,
+}
+
+
+@router.get("/api/cases")
+def cases(q: str = "", user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc", "hocvien")
+    query = "SELECT TOP 200 MaHV,HoTen,DonVi,Lop,TienTrinh FROM V_TIENTRINH_HOSO WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
+    params: list = [f"%{q[:60]}%", f"%{q[:60]}%"]
+    if user["MaNhom"] in ("canbo", "chiuy"):
+        query += " AND DonVi=?"
+        params.append(user["PhamViDonVi"])
+    if user["MaNhom"] == "hocvien":
+        query += " AND MaHV=?"
+        params.append(user["MaHV"])
+    query += " ORDER BY MaHV"
+    with connect() as connection:
+        return all_rows(connection.cursor().execute(query, *params))
+
+
+@router.get("/api/cases/{code}")
+def case_detail(code: str, user: dict = Depends(session)):
+    with transaction() as connection:
+        cursor = connection.cursor()
+        person = student_row(cursor, code, user)
+        source = all_rows(
+            cursor.execute(
+                "SELECT d.Id,d.TenDot,d.NamHoc,d.TrangThaiDuyet,d.NgayDuyet FROM DSNGUON d JOIN CT_DSNGUON c ON c.DsNguonId=d.Id WHERE c.MaHV=? ORDER BY d.Id DESC",
+                code,
+            )
+        )
+        steps = {}
+        for table, fields in CASE_FIELDS.items():
+            records = all_rows(
+                cursor.execute(
+                    f"SELECT Id,{fields} FROM {table} WHERE MaHV=? ORDER BY Id DESC",
+                    code,
+                )
+            )
+            if user["MaNhom"] == "hocvien" and table in ("PHIEUXACMINH", "THAMDINH"):
+                records = []
+            steps[table] = records
+        decisions = all_rows(
+            cursor.execute(
+                "SELECT Loai,SoQD,NgayQD,TepDinhKem FROM QUYETDINH WHERE MaHV=?", code
+            )
+        )
+        verification_details = (
+            all_rows(
+                cursor.execute(
+                    "SELECT x.PhieuId,x.ThanNhanId,x.NoiDung,x.KetQua FROM CT_PHIEUXACMINH x "
+                    "JOIN PHIEUXACMINH p ON p.Id=x.PhieuId WHERE p.MaHV=? ORDER BY x.Id",
+                    code,
+                )
+            )
+            if user["MaNhom"] in ("chiuy", "tochuc")
+            else []
+        )
+        appraisal_history = (
+            all_rows(
+                cursor.execute(
+                    "SELECT NgayThamDinh,KetQua,GhiChu,NguoiTao FROM LICHSUTHAMDINH WHERE MaHV=? ORDER BY Id",
+                    code,
+                )
+            )
+            if user["MaNhom"] == "tochuc"
+            else []
+        )
+        amendments = all_rows(
+            cursor.execute(
+                "SELECT Id,BangDuLieu,KhoaBanGhi,TruongDuLieu,GiaTriCu,NoiDungDeNghi,LyDo,LyDoXuLy,NgayDuyet FROM YEUCAUDIEUCHINH WHERE MaHV=? AND TrangThai=N'Chấp thuận' ORDER BY Id DESC",
+                code,
+            )
+        )
+        results = all_rows(
+            cursor.execute(
+                "SELECT NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen FROM KETQUAHTRL WHERE MaHV=? ORDER BY NamHoc DESC,HocKy DESC",
+                code,
+            )
+        )
+        bio, relatives = None, []
+        if user["MaNhom"] == "tochuc":
+            bio, relatives = read_biodata(cursor, code)
+            if bio:
+                audit(cursor, user, "VIEW_BIODATA", "LYLICH", code)
+                views = cursor.execute(
+                    "SELECT COUNT(DISTINCT MaDoiTuong) FROM NHATKYTHAOTAC WHERE NguoiDungId=? AND HanhDong=N'VIEW_BIODATA' AND ThoiGian>DATEADD(MINUTE,-10,SYSUTCDATETIME())",
+                    user["Id"],
+                ).fetchval()
+                if (
+                    views >= 10
+                    and not cursor.execute(
+                        "SELECT 1 FROM SUKIENGIAMSAT WHERE NguoiDungId=? AND LoaiSuKien=N'Xem lý lịch hàng loạt' AND ThoiGian>DATEADD(MINUTE,-10,SYSUTCDATETIME())",
+                        user["Id"],
+                    ).fetchone()
+                ):
+                    cursor.execute(
+                        "INSERT SUKIENGIAMSAT(NguoiDungId,LoaiSuKien,MucDo,NoiDung) VALUES(?,N'Xem lý lịch hàng loạt',3,?)",
+                        user["Id"],
+                        f"Đã xem {views} lý lịch trong 10 phút",
+                    )
+        elif steps["LYLICH"]:
+            bio = {
+                "QueQuan": steps["LYLICH"][0]["QueQuan"],
+                "DanToc": steps["LYLICH"][0]["DanToc"],
+                "TonGiao": "••••••",
+                "NoiO": "••••••",
+                "HoanCanhKinhTe": "••••••",
+                "LichSuBanThan": "••••••",
+            }
+        status = cursor.execute(
+            "SELECT TienTrinh FROM V_TIENTRINH_HOSO WHERE MaHV=?", code
+        ).fetchval()
+    return {
+        "student": person,
+        "status": status,
+        "source": source,
+        "steps": steps,
+        "decisions": decisions,
+        "results": results,
+        "biodata": bio,
+        "relatives": relatives,
+        "verification_details": verification_details,
+        "appraisal_history": appraisal_history,
+        "amendments": amendments,
+    }
+
+
+@router.post("/api/files")
+async def upload_file(
+    ma: str = Form(...), file: UploadFile = File(...), user: dict = Depends(csrf)
+):
+    role(user, "canbo", "chiuy", "tochuc")
+    with connect() as connection:
+        student_row(connection.cursor(), ma, user)
+    content = await file.read(5_000_001)
+    if len(content) > 5_000_000:
+        fail("Tệp không được vượt quá 5 MB")
+    if content.startswith(b"%PDF-"):
+        extension = ".pdf"
+    elif content.startswith(b"\x89PNG\r\n\x1a\n"):
+        extension = ".png"
+    elif content.startswith(b"\xff\xd8\xff"):
+        extension = ".jpg"
+    else:
+        fail("Chỉ hỗ trợ PDF, PNG hoặc JPEG")
+    name = f"{ma}_{uuid.uuid4().hex}{extension}"
+    (ROOT / "data" / "uploads" / name).write_bytes(content)
+    with transaction() as connection:
+        audit(connection.cursor(), user, "UPLOAD", "HOCVIEN", ma, name)
+    return {"name": name, "size": len(content)}
+
+
+@router.get("/api/files/{name}")
+def download_file(name: str, user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    if not re.fullmatch(r"[A-Z0-9-]{3,20}_[0-9a-f]{32}\.(pdf|png|jpg)", name):
+        fail("Tên tệp không hợp lệ", 404)
+    student = name.split("_", 1)[0]
+    with connect() as connection:
+        student_row(connection.cursor(), student, user)
+    path = ROOT / "data" / "uploads" / name
+    if not path.is_file():
+        fail("Không tìm thấy tệp", 404)
+    media_type = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg"}[
+        path.suffix
+    ]
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=name,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )

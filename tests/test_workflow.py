@@ -1,0 +1,942 @@
+"""Integration checks against a fresh, isolated local SQL Server database."""
+
+from __future__ import annotations
+
+import os
+import uuid
+from pathlib import Path
+
+os.environ["HTTT_DB_NAME"] = "HTTT_PTD_Test_" + uuid.uuid4().hex[:12]
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db import connect, init_db
+from app.main import app
+
+
+@pytest.fixture(scope="module")
+def clients():
+    with TestClient(app) as boot:
+        role_clients = {}
+        for role, name in {
+            "canbo": "canbo1",
+            "chiuy": "chiuy1",
+            "tochuc": "tochuc1",
+            "hocvien": "hocvien1",
+            "quantri": "admin",
+        }.items():
+            client = TestClient(app)
+            response = client.post(
+                "/api/login", json={"username": name, "password": "Demo@12345"}
+            )
+            assert response.status_code == 200, response.text
+            client.csrf = response.json()["csrf"]
+            role_clients[role] = client
+        yield role_clients
+        for client in role_clients.values():
+            client.close()
+    # This unique name was created by this test module only.
+    database = os.environ["HTTT_DB_NAME"]
+    with connect("master", autocommit=True) as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            f"ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"
+        )
+        cursor.execute(f"DROP DATABASE [{database}]")
+
+
+def post(client, path, data):
+    return client.post(path, json=data, headers={"X-CSRF-Token": client.csrf})
+
+
+def patch(client, path, data=None):
+    return client.patch(path, json=data or {}, headers={"X-CSRF-Token": client.csrf})
+
+
+def upload(client, student="HV000007"):
+    result = client.post(
+        "/api/files",
+        data={"ma": student},
+        files={
+            "file": (
+                "scan.pdf",
+                b"%PDF-1.4\nsynthetic test scan\n%%EOF",
+                "application/pdf",
+            )
+        },
+        headers={"X-CSRF-Token": client.csrf},
+    )
+    assert result.status_code == 200, result.text
+    return result.json()["name"]
+
+
+def ok(response):
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_complete_case_and_controls(clients):
+    canbo, chiuy, tochuc, hocvien, admin = (
+        clients[key] for key in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
+    )
+    target = "HV000007"  # synthetic student in Đại đội 1
+    assert (
+        post(
+            chiuy,
+            "/api/actions/1.5",
+            {"MaHV": target, "NgayNop": "2024-09-10", "NoiDung": "Đơn"},
+        ).status_code
+        == 400
+    )
+    assert (
+        post(
+            canbo,
+            "/api/actions/1.4",
+            {"MaHV": "HV000002", "SoGiay": "X", "NgayCap": "2024-09-10"},
+        ).status_code
+        == 403
+    )
+    bulk = ok(
+        post(
+            canbo,
+            "/api/results/bulk",
+            {
+                "rows": [
+                    {
+                        "MaHV": "HV000010",
+                        "NamHoc": "2024-2025",
+                        "HocKy": 1,
+                        "DiemTB": 8.0,
+                        "XepLoaiHT": "Giỏi",
+                        "XepLoaiRL": "Tốt",
+                    },
+                    {
+                        "MaHV": "HV000002",
+                        "NamHoc": "2024-2025",
+                        "HocKy": 1,
+                        "DiemTB": 8.0,
+                        "XepLoaiHT": "Giỏi",
+                        "XepLoaiRL": "Tốt",
+                    },
+                    {
+                        "MaHV": "HV000013",
+                        "NamHoc": "2024-2025",
+                        "HocKy": 1,
+                        "DiemTB": 11,
+                        "XepLoaiHT": "Giỏi",
+                        "XepLoaiRL": "Tốt",
+                    },
+                ]
+            },
+        )
+    )
+    assert bulk["saved"] == 1 and [x["row"] for x in bulk["errors"]] == [2, 3]
+    ok(
+        post(
+            canbo,
+            "/api/actions/1.1",
+            {
+                "MaHV": target,
+                "NamHoc": "2024-2025",
+                "HocKy": "1",
+                "DiemTB": "8.4",
+                "DiemChiHuy": "8.0",
+                "XepLoaiHT": "Giỏi",
+                "XepLoaiRL": "Tốt",
+            },
+        )
+    )
+    criterion = ok(
+        post(
+            tochuc,
+            "/api/criteria",
+            {
+                "TenDot": "Đợt thử",
+                "NamHoc": "2024-2025",
+                "DiemToiThieu": 8,
+                "DiemChiHuyToiThieu": 7.5,
+                "XepLoaiRLToiThieu": "Khá",
+            },
+        )
+    )["id"]
+    ok(patch(chiuy, f"/api/criteria/{criterion}/approve"))
+    candidates = ok(canbo.get("/api/candidates?year=2024-2025"))
+    assert (
+        next(x for x in candidates["items"] if x["MaHV"] == target)["eligible"] is True
+    )
+    assert (
+        next(x for x in candidates["items"] if x["MaHV"] == "HV000010")["eligible"]
+        is False
+    )
+    source = ok(
+        post(
+            canbo,
+            "/api/actions/1.2",
+            {
+                "TenDot": "Đợt thử",
+                "DonVi": "Đại đội 1",
+                "NamHoc": "2024-2025",
+                "NgayLap": "2024-09-01",
+                "MaHVList": target,
+            },
+        )
+    )["list_id"]
+    version = next(x for x in ok(canbo.get("/api/source-lists")) if x["Id"] == source)[
+        "PhienBan"
+    ]
+    ok(
+        patch(
+            canbo,
+            f"/api/source-lists/{source}",
+            {"MaHVList": target, "PhienBan": version},
+        )
+    )
+    assert (
+        patch(
+            canbo,
+            f"/api/source-lists/{source}",
+            {"MaHVList": target, "PhienBan": version},
+        ).status_code
+        == 409
+    )
+    ok(post(chiuy, "/api/actions/1.3", {"DsNguonId": source, "KetQua": "Thông qua"}))
+    assert (
+        next(x for x in ok(canbo.get("/api/cases")) if x["MaHV"] == target)["TienTrinh"]
+        == "Trong nguồn"
+    )
+    assert (
+        post(
+            chiuy, "/api/actions/1.3", {"DsNguonId": source, "KetQua": "Thông qua"}
+        ).status_code
+        == 400
+    )
+    new_version = next(
+        x for x in ok(canbo.get("/api/source-lists")) if x["Id"] == source
+    )["PhienBan"]
+    assert (
+        patch(
+            canbo,
+            f"/api/source-lists/{source}",
+            {"MaHVList": target, "PhienBan": new_version},
+        ).status_code
+        == 400
+    )
+    assert (
+        post(canbo, "/api/students", {"MaHV": target, "HoTen": "Trùng"}).status_code
+        == 409
+    )
+    packet = {
+        "id": str(uuid.uuid4()),
+        "code": "1.4",
+        "data": {"MaHV": target, "SoGiay": "CN-01", "NgayCap": "2024-09-10"},
+    }
+    ok(post(canbo, "/api/offline-sync", packet))
+    assert ok(post(canbo, "/api/offline-sync", packet))["duplicate"] is True
+    ok(
+        post(
+            chiuy,
+            "/api/actions/1.5",
+            {"MaHV": target, "NgayNop": "2024-10-01", "NoiDung": "Tôi xin vào Đảng"},
+        )
+    )
+    conflict = {
+        "id": str(uuid.uuid4()),
+        "code": "1.5",
+        "data": {"MaHV": target, "NgayNop": "2024-10-02", "NoiDung": "Trùng đơn"},
+    }
+    assert post(chiuy, "/api/offline-sync", conflict).status_code == 409
+    assert any(
+        row["ClientId"] == conflict["id"] and row["TrangThai"] == "Xung đột"
+        for row in ok(chiuy.get("/api/offline-sync"))
+    )
+    ok(
+        post(
+            chiuy,
+            "/api/actions/1.6",
+            {
+                "MaHV": target,
+                "NgayNop": "2024-10-05",
+                "QueQuan": "Hà Nội",
+                "DanToc": "Kinh",
+                "TonGiao": "Không",
+                "NoiO": "Địa chỉ thử",
+                "HoanCanhKinhTe": "Thông tin kinh tế thử",
+                "LichSuBanThan": "Thông tin nhạy cảm thử",
+                "ThanNhan": [
+                    {
+                        "QuanHe": "Bố",
+                        "HoTen": "Người mẫu",
+                        "DanToc": "Kinh",
+                        "TonGiao": "Không",
+                        "HoanCanhKinhTe": "Kinh tế thân nhân thử",
+                    }
+                ],
+            },
+        )
+    )
+    with connect() as connection:
+        row = (
+            connection.cursor()
+            .execute(
+                "SELECT TonGiao,NoiO,LichSuBanThan,HoanCanhKinhTe FROM LYLICH WHERE MaHV=?",
+                target,
+            )
+            .fetchone()
+        )
+        assert all(
+            isinstance(value, bytes) and "Thông tin".encode("utf-16le") not in value
+            for value in row
+        )
+        relative_id = (
+            connection.cursor()
+            .execute(
+                "SELECT r.Id FROM CT_LYLICH r JOIN LYLICH l ON l.Id=r.LyLichId WHERE l.MaHV=?",
+                target,
+            )
+            .fetchval()
+        )
+        encrypted_relative = (
+            connection.cursor()
+            .execute("SELECT HoanCanhKinhTe FROM CT_LYLICH WHERE Id=?", relative_id)
+            .fetchval()
+        )
+        assert isinstance(encrypted_relative, bytes)
+        assert "Kinh tế".encode("utf-16le") not in encrypted_relative
+    detail = ok(tochuc.get(f"/api/cases/{target}"))
+    assert detail["biodata"]["NoiO"] == "Địa chỉ thử"
+    assert detail["biodata"]["HoanCanhKinhTe"] == "Thông tin kinh tế thử"
+    assert detail["relatives"][0]["HoanCanhKinhTe"] == "Kinh tế thân nhân thử"
+    detail = ok(chiuy.get(f"/api/cases/{target}"))
+    assert detail["biodata"]["NoiO"] == "••••••"
+    assert detail["relatives"] == []
+    ok(
+        post(
+            chiuy,
+            "/api/actions/1.7",
+            {
+                "MaHV": target,
+                "SoNQ": "Đ-01",
+                "NgayNQ": "2024-11-01",
+                "TepDinhKem": upload(chiuy),
+            },
+        )
+    )
+    assert (
+        post(
+            chiuy,
+            "/api/actions/1.8",
+            {
+                "MaHV": target,
+                "MaDV": "DV002",
+                "NgayGT": "2025-02-01",
+                "TepDinhKem": upload(chiuy),
+            },
+        ).status_code
+        == 400
+    )
+    ok(
+        post(
+            chiuy,
+            "/api/actions/1.8",
+            {
+                "MaHV": target,
+                "MaDV": "DV001",
+                "NgayGT": "2025-02-01",
+                "TepDinhKem": upload(chiuy),
+            },
+        )
+    )
+    bad_detail = {
+        "MaHV": target,
+        "SoPhieu": "XM-sai",
+        "NgayLap": "2025-02-10",
+        "KetQua": "Đã xác minh",
+        "ChiTietXacMinh": [
+            {"ThanNhanId": 999999, "NoiDung": "Xác minh", "KetQua": "Không hợp lệ"}
+        ],
+    }
+    assert post(tochuc, "/api/actions/2.1", bad_detail).status_code == 400
+    with connect() as connection:
+        assert (
+            connection.cursor()
+            .execute("SELECT COUNT(*) FROM PHIEUXACMINH WHERE MaHV=?", target)
+            .fetchval()
+            == 0
+        )
+    ok(
+        post(
+            tochuc,
+            "/api/actions/2.1",
+            {
+                "MaHV": target,
+                "SoPhieu": "XM-01",
+                "NgayLap": "2025-02-10",
+                "KetQua": "Đã xác minh",
+                "ChiTietXacMinh": [
+                    {
+                        "ThanNhanId": relative_id,
+                        "NoiDung": "Xác minh nơi cư trú",
+                        "KetQua": "Phù hợp",
+                    }
+                ],
+            },
+        )
+    )
+    assert (
+        ok(tochuc.get(f"/api/cases/{target}"))["verification_details"][0]["KetQua"]
+        == "Phù hợp"
+    )
+    assert (
+        post(
+            tochuc,
+            "/api/actions/2.2",
+            {"MaHV": target, "KetLuan": "Sai ngày", "NgayThamTra": "2025-02-09"},
+        ).status_code
+        == 400
+    )
+    ok(
+        post(
+            tochuc,
+            "/api/actions/2.2",
+            {"MaHV": target, "KetLuan": "Đủ điều kiện", "NgayThamTra": "2025-02-18"},
+        )
+    )
+    ok(
+        post(
+            chiuy,
+            "/api/actions/2.3",
+            {
+                "MaHV": target,
+                "NgayLap": "2025-02-20",
+                "YKienDoan": "Tán thành",
+                "YKienCuTru": "Tán thành",
+            },
+        )
+    )
+    vote = {
+        "MaHV": target,
+        "SoNQ": "CB-01",
+        "NgayHop": "2025-03-01",
+        "TongSo": 6,
+        "CoMat": 6,
+        "TanThanh": 3,
+        "TepDinhKem": upload(chiuy),
+    }
+    assert post(chiuy, "/api/actions/2.4", vote).status_code == 400
+    vote["TanThanh"] = 4
+    ok(post(chiuy, "/api/actions/2.4", vote))
+    with connect() as connection:
+        with pytest.raises(Exception):
+            connection.cursor().execute(
+                "UPDATE NQKETNAP SET SoNQ=N'Đổi trái phép' WHERE MaHV=?", target
+            )
+            connection.commit()
+    ok(
+        post(
+            tochuc,
+            "/api/actions/2.5",
+            {
+                "MaHV": target,
+                "NgayThamDinh": "2025-03-03",
+                "KetQua": "Bổ sung",
+                "GhiChu": "Cần bổ sung minh chứng",
+            },
+        )
+    )
+    assert (
+        post(
+            tochuc,
+            "/api/actions/2.6",
+            {
+                "MaHV": target,
+                "SoNQ": "DU-sớm",
+                "NgayHop": "2025-03-04",
+                "TongSo": 6,
+                "CoMat": 6,
+                "TanThanh": 5,
+                "TepDinhKem": upload(tochuc),
+            },
+        ).status_code
+        == 400
+    )
+    ok(
+        post(
+            tochuc,
+            "/api/actions/2.5",
+            {"MaHV": target, "NgayThamDinh": "2025-03-05", "KetQua": "Đạt"},
+        )
+    )
+    assert [
+        x["KetQua"] for x in ok(tochuc.get(f"/api/cases/{target}"))["appraisal_history"]
+    ] == ["Bổ sung", "Đạt"]
+    assert (
+        post(
+            tochuc,
+            "/api/actions/2.5",
+            {"MaHV": target, "NgayThamDinh": "2025-03-06", "KetQua": "Đạt"},
+        ).status_code
+        == 400
+    )
+    assert (
+        post(
+            tochuc,
+            "/api/actions/2.6",
+            {
+                "MaHV": target,
+                "SoNQ": "DU-sớm",
+                "NgayHop": "2025-03-04",
+                "TongSo": 6,
+                "CoMat": 6,
+                "TanThanh": 5,
+                "TepDinhKem": upload(tochuc),
+            },
+        ).status_code
+        == 400
+    )
+    ok(
+        post(
+            tochuc,
+            "/api/actions/2.6",
+            {
+                "MaHV": target,
+                "SoNQ": "DU-01",
+                "NgayHop": "2025-03-10",
+                "TongSo": 6,
+                "CoMat": 6,
+                "TanThanh": 5,
+                "TepDinhKem": upload(tochuc),
+            },
+        )
+    )
+    assert (
+        next(x for x in ok(canbo.get("/api/cases")) if x["MaHV"] == target)["TienTrinh"]
+        == "Đảng ủy đề nghị kết nạp"
+    )
+    assert (
+        post(
+            tochuc,
+            "/api/actions/2.7",
+            {
+                "MaHV": target,
+                "SoQD": "QD-sớm",
+                "NgayQD": "2025-03-09",
+                "TepDinhKem": upload(tochuc),
+            },
+        ).status_code
+        == 400
+    )
+    overdue = ok(tochuc.get("/api/alerts"))
+    assert any(item["MaHV"] == target and item["MucDo"] == 3 for item in overdue)
+    decision = ok(
+        post(
+            tochuc,
+            "/api/actions/2.7",
+            {
+                "MaHV": target,
+                "SoQD": "QD-01",
+                "NgayQD": "2025-03-15",
+                "TepDinhKem": upload(tochuc),
+            },
+        )
+    )
+    assert decision["late"] is False
+    ok(
+        post(
+            chiuy,
+            "/api/actions/2.8",
+            {"MaHV": target, "NgayLe": "2025-03-20", "MaDVGiupDo": "DV001"},
+        )
+    )
+    assert ok(chiuy.get(f"/api/cases/{target}"))["status"] == "Đảng viên dự bị"
+    assert (
+        post(
+            chiuy,
+            "/api/actions/3.1",
+            {"MaHV": target, "NgayNop": "2026-03-19", "NoiDung": "Kiểm điểm"},
+        ).status_code
+        == 400
+    )
+    ok(
+        post(
+            chiuy,
+            "/api/actions/3.1",
+            {"MaHV": target, "NgayNop": "2026-03-20", "NoiDung": "Kiểm điểm"},
+        )
+    )
+    ok(
+        post(
+            chiuy,
+            "/api/actions/3.2",
+            {
+                "MaHV": target,
+                "MaDV": "DV001",
+                "NgayLap": "2026-03-21",
+                "UuDiem": "Tốt",
+                "KhuyetDiem": "Không",
+                "DeNghi": "Công nhận",
+            },
+        )
+    )
+    ok(
+        post(
+            chiuy,
+            "/api/actions/3.3",
+            {
+                "MaHV": target,
+                "NgayLap": "2026-03-22",
+                "YKienDoan": "Tán thành",
+                "YKienCuTru": "Tán thành",
+            },
+        )
+    )
+    ok(
+        post(
+            chiuy,
+            "/api/actions/3.4",
+            {
+                "MaHV": target,
+                "SoNQ": "CB-CT-01",
+                "NgayHop": "2026-03-25",
+                "TongSo": 6,
+                "CoMat": 6,
+                "TanThanh": 4,
+                "TepDinhKem": upload(chiuy),
+            },
+        )
+    )
+    assert (
+        post(
+            tochuc,
+            "/api/actions/3.5",
+            {
+                "MaHV": target,
+                "SoNQ": "DU-CT-sớm",
+                "NgayHop": "2026-03-24",
+                "TongSo": 6,
+                "CoMat": 6,
+                "TanThanh": 5,
+                "TepDinhKem": upload(tochuc),
+            },
+        ).status_code
+        == 400
+    )
+    ok(
+        post(
+            tochuc,
+            "/api/actions/3.5",
+            {
+                "MaHV": target,
+                "SoNQ": "DU-CT-01",
+                "NgayHop": "2026-03-28",
+                "TongSo": 6,
+                "CoMat": 6,
+                "TanThanh": 5,
+                "TepDinhKem": upload(tochuc),
+            },
+        )
+    )
+    assert (
+        post(
+            tochuc,
+            "/api/actions/3.6",
+            {
+                "MaHV": target,
+                "SoQD": "QD-CT-sớm",
+                "NgayQD": "2026-03-27",
+                "TepDinhKem": upload(tochuc),
+            },
+        ).status_code
+        == 400
+    )
+    ok(
+        post(
+            tochuc,
+            "/api/actions/3.6",
+            {
+                "MaHV": target,
+                "SoQD": "QD-CT-01",
+                "NgayQD": "2026-04-01",
+                "TepDinhKem": upload(tochuc),
+            },
+        )
+    )
+    assert ok(tochuc.get(f"/api/cases/{target}"))["status"] == "Đảng viên chính thức"
+    report = ok(
+        post(
+            tochuc,
+            "/api/actions/3.7",
+            {"TuNgay": "2024-01-01", "DenNgay": "2026-12-31", "DonVi": "Đại đội 1"},
+        )
+    )
+    assert report["stats"]["ket_nap"] == 1
+    assert report["stats"]["chinh_thuc"] == 1
+    correction = ok(
+        post(
+            hocvien,
+            "/api/corrections",
+            {
+                "BangDuLieu": "HOCVIEN",
+                "KhoaBanGhi": "HV000001",
+                "TruongDuLieu": "Lop",
+                "NoiDungDeNghi": "CNTT9",
+                "LyDo": "Lớp cũ không đúng",
+            },
+        )
+    )["id"]
+    assert (
+        patch(
+            chiuy, f"/api/corrections/{correction}", {"TrangThai": "Chấp thuận"}
+        ).status_code
+        == 400
+    )
+    ok(
+        patch(
+            chiuy,
+            f"/api/corrections/{correction}",
+            {"TrangThai": "Chấp thuận", "LyDoXuLy": "Đã đối chiếu danh sách lớp"},
+        )
+    )
+    own = ok(hocvien.get("/api/cases/HV000001"))
+    assert own["student"]["Lop"] == "CNTT9"
+    assert any(
+        item["Id"] == correction and item["NoiDungDeNghi"] == "CNTT9"
+        for item in own["amendments"]
+    )
+    with connect() as connection:
+        assert (
+            len(
+                connection.cursor()
+                .execute("SELECT MaKiemTra FROM HOCVIEN WHERE MaHV=N'HV000001'")
+                .fetchval()
+            )
+            == 64
+        )
+    source_correction = ok(
+        post(
+            canbo,
+            "/api/corrections",
+            {
+                "MaHV": target,
+                "BangDuLieu": "DSNGUON",
+                "KhoaBanGhi": str(source),
+                "TruongDuLieu": "TenDot",
+                "NoiDungDeNghi": "Đợt đã đính chính",
+                "LyDo": "Sửa tên đợt",
+            },
+        )
+    )["id"]
+    ok(
+        patch(
+            chiuy,
+            f"/api/corrections/{source_correction}",
+            {"TrangThai": "Chấp thuận", "LyDoXuLy": "Đã kiểm tra biên bản"},
+        )
+    )
+    assert (
+        next(
+            item for item in ok(canbo.get("/api/source-lists")) if item["Id"] == source
+        )["TenDot"]
+        == "Đợt đã đính chính"
+    )
+    resolution_correction = ok(
+        post(
+            canbo,
+            "/api/corrections",
+            {
+                "MaHV": target,
+                "BangDuLieu": "NQKETNAP",
+                "KhoaBanGhi": target,
+                "TruongDuLieu": "SoNQ",
+                "NoiDungDeNghi": "CB-01-DC",
+                "LyDo": "Sửa số văn bản",
+            },
+        )
+    )["id"]
+    ok(
+        patch(
+            chiuy,
+            f"/api/corrections/{resolution_correction}",
+            {"TrangThai": "Chấp thuận", "LyDoXuLy": "Biên bản xác nhận số đúng"},
+        )
+    )
+    with connect() as connection:
+        record = (
+            connection.cursor()
+            .execute(
+                "SELECT SoNQ,TrangThaiDuyet,MaKiemTra FROM NQKETNAP WHERE MaHV=?",
+                target,
+            )
+            .fetchone()
+        )
+        assert record[0] == "CB-01-DC" and record[1] == 3 and len(record[2]) == 64
+        with pytest.raises(Exception):
+            connection.cursor().execute(
+                "UPDATE NQKETNAP SET SoNQ=N'Trái phép' WHERE MaHV=?", target
+            )
+            connection.commit()
+    self_request = ok(
+        post(
+            chiuy,
+            "/api/corrections",
+            {
+                "MaHV": target,
+                "BangDuLieu": "HOCVIEN",
+                "KhoaBanGhi": target,
+                "TruongDuLieu": "Lop",
+                "NoiDungDeNghi": "Khác",
+                "LyDo": "Kiểm tra phân quyền",
+            },
+        )
+    )["id"]
+    assert (
+        patch(
+            chiuy,
+            f"/api/corrections/{self_request}",
+            {"TrangThai": "Chấp thuận", "LyDoXuLy": "Tự duyệt"},
+        ).status_code
+        == 403
+    )
+    assert ok(admin.get("/api/audit/verify"))["valid"] is True
+    plan = ok(
+        post(
+            tochuc,
+            "/api/plans",
+            {
+                "TenKeHoach": "Kế hoạch thử",
+                "NamHoc": "2024-2025",
+                "DonVi": "Đại đội 1",
+                "ChiTieuNguon": 2,
+                "ChiTieuKetNap": 1,
+            },
+        )
+    )["id"]
+    ok(
+        post(
+            tochuc,
+            f"/api/plans/{plan}/milestones",
+            {"MaHV": target, "CongDoan": "Quyết định", "MocKeHoach": "2025-03-05"},
+        )
+    )
+    ok(patch(chiuy, f"/api/plans/{plan}/approve"))
+    deviation = next(
+        item
+        for item in ok(tochuc.get("/api/deviations"))
+        if item["MaHV"] == target and item["CongDoan"] == "Quyết định"
+    )
+    assert deviation["DoLech"] == 10 and deviation["MucDo"] == 1
+    ok(patch(admin, "/api/permissions/canbo/1.1", {"granted": False}))
+    assert (
+        post(
+            canbo,
+            "/api/actions/1.1",
+            {
+                "MaHV": target,
+                "NamHoc": "2024-2025",
+                "HocKy": "2",
+                "DiemTB": "8",
+                "XepLoaiHT": "Giỏi",
+                "XepLoaiRL": "Tốt",
+            },
+        ).status_code
+        == 403
+    )
+    ok(patch(admin, "/api/permissions/canbo/1.1", {"granted": True}))
+    assert hocvien.get(f"/api/cases/{target}").status_code == 403
+    assert admin.get(f"/api/cases/{target}").status_code == 403
+
+
+def test_bad_login_locks_account(clients):
+    admin = clients["quantri"]
+    ok(
+        post(
+            admin,
+            "/api/users",
+            {
+                "TenDangNhap": "locktest",
+                "MatKhau": "TestPass12345!",
+                "MaNhom": "canbo",
+                "HoTen": "Tài khoản thử",
+                "PhamViDonVi": "Đại đội 1",
+            },
+        )
+    )
+    attacker = TestClient(app)
+    for _ in range(4):
+        assert (
+            attacker.post(
+                "/api/login", json={"username": "locktest", "password": "incorrect"}
+            ).status_code
+            == 401
+        )
+    assert (
+        attacker.post(
+            "/api/login", json={"username": "locktest", "password": "incorrect"}
+        ).status_code
+        == 423
+    )
+    assert (
+        attacker.post(
+            "/api/login", json={"username": "locktest", "password": "TestPass12345!"}
+        ).status_code
+        == 423
+    )
+    attacker.close()
+
+
+def test_migrations_only_run_once(clients):
+    with connect() as connection:
+        count = (
+            connection.cursor()
+            .execute("SELECT COUNT(*) FROM SCHEMA_MIGRATIONS")
+            .fetchval()
+        )
+    assert count == 5
+    init_db()
+    with connect() as connection:
+        cursor = connection.cursor()
+        assert (
+            cursor.execute("SELECT COUNT(*) FROM SCHEMA_MIGRATIONS").fetchval() == count
+        )
+        assert (
+            cursor.execute(
+                "SELECT COUNT(*) FROM sys.views WHERE name IN (N'V_TIENTRINH_HOSO',N'V_LECH_KEHOACH')"
+            ).fetchval()
+            == 2
+        )
+        assert cursor.execute(
+            "SELECT COL_LENGTH('CT_LYLICH','HoanCanhKinhTe')"
+        ).fetchval()
+        assert cursor.execute("SELECT COL_LENGTH('LYLICH','DanToc')").fetchval()
+
+
+def test_encrypted_backup_restores(clients):
+    from app.backup import create_log_backup
+    from app.db import one_row
+
+    admin = clients["quantri"]
+    assert post(clients["canbo"], "/api/backups", {}).status_code == 403
+    backup = ok(post(admin, "/api/backups", {}))
+    path = Path(backup["path"])
+    log_path = None
+    try:
+        assert path.is_file()
+        assert path.read_bytes().startswith(b"HTTTBAK1")
+        assert not path.with_suffix("").exists()
+        with connect() as connection:
+            account = one_row(
+                connection.cursor().execute(
+                    "SELECT Id,TenDangNhap,MaNhom FROM NGUOIDUNG WHERE TenDangNhap=N'admin'"
+                )
+            )
+        log_backup = create_log_backup(account)
+        log_path = Path(log_backup["path"])
+        assert log_path.is_file() and log_path.read_bytes().startswith(b"HTTTBAK1")
+        assert (
+            ok(post(admin, f"/api/backups/{backup['id']}/restore-test", {}))["ok"]
+            is True
+        )
+    finally:
+        path.unlink(missing_ok=True)
+        if log_path:
+            log_path.unlink(missing_ok=True)

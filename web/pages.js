@@ -1,0 +1,660 @@
+async function renderDashboard() {
+  const data = await api("/api/dashboard"),
+    c = data.counts,
+    all = Math.max(c.hoc_vien, 1);
+  $("#content").innerHTML =
+    heading(
+      "Tổng quan điều hành",
+      `Xin chào ${state.user.HoTen}. Theo dõi toàn bộ tiến trình hồ sơ trong phạm vi được phân quyền.`,
+    ) +
+    `<section class="hero-card"><div><p class="eyebrow light">HỆ THỐNG THÔNG TIN NỘI BỘ</p><h2>Mọi hồ sơ, một tiến trình rõ ràng.</h2><p>Rà soát nguồn, ghi nhận thẩm tra và theo dõi các quyết định của tổ chức Đảng. Hệ thống hỗ trợ nghiệp vụ và nhắc hạn để con người xem xét đúng thời điểm.</p></div><div class="hero-symbol" aria-hidden="true">✦</div></section><div class="stats">${[
+      ["Học viên", c.hoc_vien],
+      ["Trong nguồn", c.trong_nguon],
+      ["Đã nộp đơn", c.da_nop_don],
+      ["Đã kết nạp", c.da_ket_nap],
+      ["Chính thức", c.chinh_thuc],
+    ]
+      .map(
+        ([label, value]) =>
+          `<div class="card stat-card"><div class="stat-label">${label}</div><div class="stat-value">${value}</div><div class="stat-foot">Trong phạm vi quản lý</div></div>`,
+      )
+      .join(
+        "",
+      )}</div><div class="section-grid"><section class="card section-card"><h2>Tiến độ hồ sơ</h2><p class="section-sub">Tổng hợp theo các mốc chính</p>${[
+      ["Trong nguồn", c.trong_nguon],
+      ["Đã nộp đơn", c.da_nop_don],
+      ["Đã kết nạp", c.da_ket_nap],
+      ["Chính thức", c.chinh_thuc],
+    ]
+      .map(
+        ([name, count]) =>
+          `<div class="progress-row"><span>${name}</span><div class="progress-track"><div class="progress-fill" style="width:${Math.round((count / all) * 100)}%"></div></div><span>${count}</span></div>`,
+      )
+      .join(
+        "",
+      )}</section><section class="card section-card"><h2>Truy cập nhanh</h2><p class="section-sub">Các thao tác thường dùng</p><div class="quick-actions">${[
+      ["Hồ sơ học viên", "cases"],
+      ["Nghiệp vụ hồ sơ", "workflow"],
+      ["Danh sách nguồn", "sources"],
+      ["Kế hoạch và tiêu chí", "plans"],
+    ]
+      .filter((x) =>
+        navItems.find((n) => n[0] === x[1])?.[3].includes(state.user.MaNhom),
+      )
+      .map(
+        ([label, page]) =>
+          `<button class="quick-link" data-page="${page}">${label}<span>›</span></button>`,
+      )
+      .join("")}</div></section></div>`;
+}
+
+async function renderCase() {
+  await renderCaseCore();
+  const item = state.cache.case;
+  if (!item) return;
+  const status = $("#content .detail-header > div:last-child");
+  if (status) status.innerHTML = pill(item.status);
+  $("#content .page-actions").insertAdjacentHTML(
+    "beforeend",
+    button("In hồ sơ", "print-report"),
+  );
+  if (item.relatives?.length)
+    $("#content").insertAdjacentHTML(
+      "beforeend",
+      `<section class="card section-card" style="margin-top:18px"><h2>Thân nhân trong lý lịch</h2>${item.relatives.map((x) => `<div class="kv"><span>${esc(x.QuanHe)} · ${esc(x.HoTen)}</span><strong>${esc(x.DanToc || "")} ${x.NamSinh ? `· ${x.NamSinh}` : ""}<br><small>${esc(x.HoanCanhKinhTe || "")}</small></strong></div>`).join("")}</section>`,
+    );
+  if (item.verification_details?.length)
+    $("#content").insertAdjacentHTML(
+      "beforeend",
+      `<section class="card section-card" style="margin-top:18px"><h2>Chi tiết xác minh</h2>${item.verification_details.map((x) => `<div class="kv"><span>${esc(x.NoiDung)}</span><strong>${esc(x.KetQua)}</strong></div>`).join("")}</section>`,
+    );
+  if (item.amendments?.length)
+    $("#content").insertAdjacentHTML(
+      "beforeend",
+      `<section class="card section-card" style="margin-top:18px"><h2>Phụ lục điều chỉnh đã duyệt</h2><p class="small-note">Giữ dữ liệu gốc và hiển thị nội dung điều chỉnh cùng quyết định phê duyệt.</p>${item.amendments.map((x) => `<div class="kv"><span>#${x.Id} · ${dateText(x.NgayDuyet)}</span><strong>${esc(x.BangDuLieu)}.${esc(x.TruongDuLieu)}: ${esc(x.GiaTriCu ?? "—")} → ${esc(x.NoiDungDeNghi)}<br><small>${esc(x.LyDoXuLy || x.LyDo)}</small></strong></div>`).join("")}</section>`,
+    );
+  if (item.appraisal_history?.length)
+    $("#content").insertAdjacentHTML(
+      "beforeend",
+      `<section class="card section-card" style="margin-top:18px"><h2>Lịch sử thẩm định</h2>${item.appraisal_history.map((x) => `<div class="kv"><span>${dateText(x.NgayThamDinh)} · ${esc(x.NguoiTao)}</span><strong>${esc(x.KetQua)}${x.GhiChu ? ` · ${esc(x.GhiChu)}` : ""}</strong></div>`).join("")}</section>`,
+    );
+}
+async function renderCases() {
+  const rows = await api("/api/cases");
+  state.cache.cases = rows;
+  $("#content").innerHTML =
+    heading(
+      "Hồ sơ học viên",
+      "Tra cứu trạng thái và mở từng hồ sơ để xem các bước đã ghi nhận.",
+    ) +
+    `<div class="filter-bar"><input id="case-search" class="search-input" placeholder="Tìm theo mã hoặc họ tên" aria-label="Tìm hồ sơ"></div><div id="case-table"></div>`;
+  fillCaseTable(rows);
+}
+function fillCaseTable(rows) {
+  $("#case-table").innerHTML = table(
+    ["Mã học viên", "Họ tên", "Đơn vị", "Lớp", "Tiến trình", ""],
+    rows.map((r) => [
+      `<a href="#" class="row-link" data-case="${esc(r.MaHV)}">${esc(r.MaHV)}</a>`,
+      esc(r.HoTen),
+      esc(r.DonVi),
+      esc(r.Lop),
+      pill(r.TienTrinh),
+      `<button class="button small" data-case="${esc(r.MaHV)}">Xem hồ sơ</button>`,
+    ]),
+  );
+}
+
+const stepTable = {
+  1.4: "GIAYCNBD",
+  1.5: "DONXIN",
+  1.6: "LYLICH",
+  1.7: "NQGIOITHIEUDOAN",
+  1.8: "GIAYGT",
+  2.1: "PHIEUXACMINH",
+  2.2: "LYLICH",
+  2.3: "TONGHOPYKIEN",
+  2.4: "NQKETNAP",
+  2.5: "THAMDINH",
+  2.6: "NQDANGUYKN",
+  2.7: "QUYETDINH",
+  2.8: "LEKETNAP",
+  3.1: "BANTUKD",
+  3.2: "BANNHANXET",
+  3.3: "TONGHOPYKIENDB",
+  3.4: "NQCHINHTHUC",
+  3.5: "NQDANGUYCT",
+  3.6: "QUYETDINH",
+};
+async function renderCaseCore() {
+  const code = state.selectedCase;
+  if (!code) return navigate("cases");
+  const item = await api(`/api/cases/${encodeURIComponent(code)}`),
+    s = item.student;
+  state.cache.case = item;
+  const done = (step) => {
+    if (step.code === "1.2" || step.code === "1.3")
+      return item.source.some(
+        (x) => step.code === "1.2" || x.TrangThaiDuyet === 3,
+      );
+    if (step.code === "1.1") return item.results.length > 0;
+    if (step.code === "3.7") return false;
+    if (step.code === "2.2") return !!item.steps.LYLICH?.[0]?.NgayThamTra;
+    if (step.code === "2.7" || step.code === "3.6")
+      return item.decisions.some(
+        (x) => x.Loai === (step.code === "2.7" ? "Kết nạp" : "Chính thức"),
+      );
+    return (item.steps[stepTable[step.code]] || []).length > 0;
+  };
+  const groups = [
+    ["Nguồn và hồ sơ xin vào Đảng", "1."],
+    ["Thẩm tra và xét kết nạp", "2."],
+    ["Dự bị và công nhận chính thức", "3."],
+  ];
+  let finished = Object.values(stepTable).filter(
+    (value, index, array) =>
+      array.indexOf(value) === index && (item.steps[value] || []).length,
+  ).length;
+  $("#content").innerHTML =
+    heading(
+      "Chi tiết hồ sơ",
+      `Mã ${s.MaHV} · ${s.DonVi}`,
+      state.user.MaNhom !== "hocvien"
+        ? button("Ghi nhận nghiệp vụ", "goto-workflow", "primary")
+        : button("Yêu cầu điều chỉnh", "new-correction", "primary"),
+    ) +
+    `<section class="detail-header"><div><p class="eyebrow">HỌC VIÊN</p><h2>${esc(s.HoTen)}</h2><p>${esc(s.MaHV)} · ${esc(s.Lop || "Chưa có lớp")} · ${esc(s.DonVi)}</p></div><div>${pill(item.decisions.some((x) => x.Loai === "Chính thức") ? "Đã chính thức" : item.steps.LEKETNAP.length ? "Đang dự bị" : item.source.some((x) => x.TrangThaiDuyet === 3) ? "Trong nguồn" : "Chờ xét")}</div></section><div class="detail-grid"><div class="card timeline"><h2>Tiến trình hồ sơ</h2>${groups
+      .map(
+        ([title, prefix]) =>
+          `<div class="timeline-group"><h3>${title}</h3>${(
+            state.meta?.all_steps || []
+          )
+            .filter(
+              (step) => step.code.startsWith(prefix) && step.code !== "3.7",
+            )
+            .map(
+              (step) =>
+                `<div class="timeline-item ${done(step) ? "done" : ""}"><div><strong>${esc(step.code)} · ${esc(step.title)}</strong><small>${done(step) ? "Đã ghi nhận" : "Chưa ghi nhận"}</small></div></div>`,
+            )
+            .join("")}</div>`,
+      )
+      .join(
+        "",
+      )}</div><div class="detail-side"><div class="card"><h2>Thông tin học tập</h2>${item.results.length ? item.results.map((x) => `<div class="kv"><span>${esc(x.NamHoc)} · HK ${x.HocKy}</span><strong>${x.DiemTB} · ${esc(x.XepLoaiRL)}</strong></div>`).join("") : `<p class="small-note">Chưa cập nhật kết quả.</p>`}</div><div class="card"><h2>Danh sách nguồn</h2>${item.source.length ? item.source.map((x) => `<div class="kv"><span>${esc(x.TenDot)}</span>${pill(statusName[x.TrangThaiDuyet] || "Chờ xét")}</div>`).join("") : `<p class="small-note">Chưa có danh sách nguồn.</p>`}</div><div class="card"><h2>Lý lịch</h2>${
+      item.biodata
+        ? Object.entries(item.biodata)
+            .map(
+              ([key, value]) =>
+                `<div class="kv"><span>${esc({ QueQuan: "Quê quán", DanToc: "Dân tộc", TonGiao: "Tôn giáo", NoiO: "Nơi ở", HoanCanhKinhTe: "Hoàn cảnh kinh tế", LichSuBanThan: "Lịch sử bản thân" }[key] || key)}</span><strong>${esc(value)}</strong></div>`,
+            )
+            .join("")
+        : `<p class="small-note">Chưa nộp lý lịch.</p>`
+    }<p class="small-note">Thông tin nhạy cảm chỉ hiển thị cho người có nhiệm vụ.</p></div><div class="card"><h2>Quyết định</h2>${item.decisions.length ? item.decisions.map((x) => `<div class="kv"><span>${esc(x.Loai)} · ${dateText(x.NgayQD)}</span><strong>${esc(x.SoQD)}</strong></div>`).join("") : `<p class="small-note">Chưa có quyết định.</p>`}</div></div></div>`;
+}
+
+async function renderStudents() {
+  const rows = await api("/api/students");
+  state.cache.students = rows;
+  $("#content").innerHTML =
+    heading(
+      "Danh mục học viên",
+      "Thông tin cơ bản theo đơn vị; dữ liệu minh họa dùng để kiểm thử hệ thống.",
+      state.user.MaNhom === "canbo"
+        ? button("Thêm học viên", "new-student", "primary") +
+            button("Nhập kết quả CSV", "bulk-results")
+        : "",
+    ) +
+    table(
+      ["Mã", "Họ tên", "Đơn vị", "Lớp", "Khóa", "Trạng thái"],
+      rows.map((x) => [
+        `<a class="row-link" href="#" data-case="${esc(x.MaHV)}">${esc(x.MaHV)}</a>`,
+        esc(x.HoTen),
+        esc(x.DonVi),
+        esc(x.Lop),
+        esc(x.KhoaHoc),
+        pill(x.TrangThai),
+      ]),
+    );
+}
+
+async function renderMembers() {
+  const rows = await api("/api/members");
+  $("#content").innerHTML =
+    heading(
+      "Danh mục đảng viên",
+      "Đảng viên chính thức có thể giới thiệu và giúp đỡ học viên khi đáp ứng thời gian cùng học tập.",
+      state.user.MaNhom === "chiuy"
+        ? button("Thêm đảng viên", "new-member", "primary")
+        : "",
+    ) +
+    table(
+      ["Mã đảng viên", "Họ tên", "Đơn vị", "Trạng thái", "Ngày chính thức"],
+      rows.map((x) => [
+        esc(x.MaDV),
+        esc(x.HoTen),
+        esc(x.DonVi),
+        pill(x.TrangThai),
+        dateText(x.NgayChinhThuc),
+      ]),
+    );
+}
+
+async function renderSourcesOld() {
+  const rows = await api("/api/source-lists");
+  $("#content").innerHTML =
+    heading(
+      "Danh sách nguồn",
+      "Lập danh sách theo tiêu chí đã duyệt, chi bộ xem xét và thông qua.",
+      state.user.MaNhom === "canbo"
+        ? button("Đề xuất danh sách", "step:1.2", "primary")
+        : "",
+    ) +
+    `<div class="filter-bar">${state.user.MaNhom === "canbo" ? button("Gợi ý học viên đủ điều kiện", "candidates") : ""}</div>` +
+    table(
+      [
+        "Mã DS",
+        "Tên đợt",
+        "Đơn vị",
+        "Năm học",
+        "Ngày lập",
+        "Học viên",
+        "Trạng thái",
+        "",
+      ],
+      rows.map((x) => [
+        esc(x.Id),
+        esc(x.TenDot),
+        esc(x.DonVi),
+        esc(x.NamHoc),
+        dateText(x.NgayLap),
+        esc(x.SoHocVien),
+        pill(statusName[x.TrangThaiDuyet] || "Chờ xét"),
+        state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
+          ? `<button class="button small" data-action="approve-source:${x.Id}">Xét duyệt</button>`
+          : "",
+      ]),
+    );
+}
+
+async function renderWorkflow() {
+  if (!state.meta) state.meta = await api("/api/meta");
+  const steps = state.meta.steps;
+  const groups = [
+    ["Nguồn & hồ sơ", "1.", "Chuẩn bị nguồn, tiếp nhận giấy tờ"],
+    ["Thẩm tra & kết nạp", "2.", "Xác minh, biểu quyết, quyết định"],
+    ["Dự bị & chính thức", "3.", "Theo dõi 12 tháng và công nhận"],
+  ];
+  $("#content").innerHTML =
+    heading(
+      "Nghiệp vụ hồ sơ",
+      "Chọn một chức năng để nhập dữ liệu và ghi nhận trên hồ sơ.",
+    ) +
+    `<div class="notice" style="margin-bottom:18px">Nghị quyết và quyết định được ghi nhận từ văn bản giấy đã ký. Hệ thống kiểm tra điều kiện và nhắc hạn, không thay cấp ủy ra quyết định.</div><div class="workflow-grid">${groups
+      .map(
+        ([title, prefix, desc]) =>
+          `<section class="card workflow-column"><h2>${title}</h2><p>${desc}</p>${
+            steps.filter((x) => x.code.startsWith(prefix)).length
+              ? steps
+                  .filter((x) => x.code.startsWith(prefix))
+                  .map(
+                    (x) =>
+                      `<div class="step-card"><span class="step-num">${esc(x.code)}</span><span class="step-title">${esc(x.title)}</span><button type="button" class="button small" data-action="step:${x.code}">Mở</button></div>`,
+                  )
+                  .join("")
+              : `<p class="small-note">Vai trò này không có chức năng ở giai đoạn này.</p>`
+          }</section>`,
+      )
+      .join("")}</div>`;
+}
+
+async function renderPlansCore() {
+  const [plans, criteria] = await Promise.all([
+    api("/api/plans"),
+    api("/api/criteria"),
+  ]);
+  state.cache.plans = plans;
+  state.cache.criteria = criteria;
+  $("#content").innerHTML =
+    heading(
+      "Kế hoạch & tiêu chí",
+      "Kế hoạch và tiêu chí được cán bộ tổ chức lập, cấp ủy xem xét trước khi áp dụng.",
+      state.user.MaNhom === "tochuc"
+        ? button("Lập kế hoạch", "new-plan", "primary") +
+            button("Thêm tiêu chí", "new-criteria")
+        : "",
+    ) +
+    `<div class="section-grid"><div><div class="table-head"><h2>Kế hoạch phát triển</h2></div>${table(
+      [
+        "Mã",
+        "Tên kế hoạch",
+        "Năm học",
+        "Đơn vị",
+        "Nguồn / Kết nạp",
+        "Trạng thái",
+        "",
+      ],
+      plans.map((x) => [
+        esc(x.Id),
+        esc(x.TenKeHoach),
+        esc(x.NamHoc),
+        esc(x.DonVi),
+        `${x.ChiTieuNguon} / ${x.ChiTieuKetNap}`,
+        pill(statusName[x.TrangThaiDuyet] || "Chờ xét"),
+        state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
+          ? `<button class="button small" data-action="approve-plan:${x.Id}">Duyệt</button>`
+          : state.user.MaNhom === "tochuc" && x.TrangThaiDuyet !== 3
+            ? `<button class="button small" data-action="milestone:${x.Id}">Thêm mốc</button>`
+            : "",
+      ]),
+    )}</div><div><div class="table-head"><h2>Tiêu chí xét nguồn</h2></div>${table(
+      [
+        "Đợt",
+        "Năm học",
+        "Điểm ≥",
+        "Chỉ huy ≥",
+        "Rèn luyện ≥",
+        "Trạng thái",
+        "",
+      ],
+      criteria.map((x) => [
+        esc(x.TenDot),
+        esc(x.NamHoc),
+        esc(x.DiemToiThieu),
+        esc(x.DiemChiHuyToiThieu),
+        esc(x.XepLoaiRLToiThieu),
+        pill(statusName[x.TrangThaiDuyet] || "Chờ xét"),
+        state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
+          ? `<button class="button small" data-action="approve-criteria:${x.Id}">Duyệt</button>`
+          : "",
+      ]),
+    )}</div></div>`;
+}
+
+async function renderAlerts() {
+  const rows = await api("/api/alerts");
+  $("#content").innerHTML =
+    heading(
+      "Cảnh báo thời hạn",
+      "Ngày làm việc được tính trừ thứ Bảy, Chủ nhật và các ngày nghỉ đã cấu hình.",
+    ) +
+    `<div class="notice" style="margin-bottom:18px">Cảnh báo chỉ phục vụ đôn đốc. Quyết định và mốc kế hoạch do cấp có thẩm quyền xác nhận.</div>` +
+    table(
+      ["Học viên", "Đơn vị", "Khâu", "Ngày làm việc còn lại", "Mức"],
+      rows.map((x) => [
+        `<a href="#" data-case="${esc(x.MaHV)}" class="row-link">${esc(x.MaHV)} · ${esc(x.HoTen)}</a>`,
+        esc(x.DonVi),
+        esc(x.Loai),
+        esc(x.SoNgayCon),
+        pill(x.MucDo === 3 ? "Quá hạn" : "Sắp đến hạn"),
+      ]),
+    );
+}
+
+async function renderReportsCore() {
+  const rows = await api("/api/reports");
+  $("#content").innerHTML =
+    heading(
+      "Báo cáo thống kê",
+      "Số liệu chốt tại thời điểm lập báo cáo theo kỳ và đơn vị.",
+      button("Lập báo cáo", "step:3.7", "primary"),
+    ) +
+    table(
+      [
+        "Mã",
+        "Kỳ báo cáo",
+        "Đơn vị",
+        "Nguồn",
+        "Bồi dưỡng",
+        "Nộp đơn",
+        "Kết nạp",
+        "Chính thức",
+        "Chỉ tiêu",
+      ],
+      rows.map((x) => [
+        esc(x.Id),
+        `${dateText(x.TuNgay)} – ${dateText(x.DenNgay)}`,
+        esc(x.DonVi || "Toàn Học viện"),
+        esc(x.ThongKe.nguon),
+        esc(x.ThongKe.boi_duong),
+        esc(x.ThongKe.nop_don),
+        esc(x.ThongKe.ket_nap),
+        esc(x.ThongKe.chinh_thuc),
+        esc(x.ThongKe.chi_tieu_ket_nap),
+      ]),
+    );
+}
+
+async function renderCorrections() {
+  const rows = await api("/api/corrections");
+  $("#content").innerHTML =
+    heading(
+      "Yêu cầu điều chỉnh",
+      "Mỗi yêu cầu chỉ rõ bản ghi, trường và giá trị đề nghị; người xử lý phải nêu lý do.",
+      button("Tạo yêu cầu", "new-correction", "primary"),
+    ) +
+    table(
+      [
+        "Mã",
+        "Học viên",
+        "Bản ghi",
+        "Trường / giá trị đề nghị",
+        "Lý do",
+        "Trạng thái",
+        "",
+      ],
+      rows.map((x) => [
+        esc(x.Id),
+        `${esc(x.MaHV)} · ${esc(x.HoTen)}`,
+        `${esc(x.BangDuLieu)} · ${esc(x.KhoaBanGhi || "—")}`,
+        `${esc(x.TruongDuLieu || "—")}: ${esc(x.NoiDungDeNghi || "—")}`,
+        `${esc(x.LyDo)}${x.LyDoXuLy ? `<br><small>Xử lý: ${esc(x.LyDoXuLy)}</small>` : ""}`,
+        pill(x.TrangThai),
+        ["chiuy", "tochuc"].includes(state.user.MaNhom) &&
+        x.TrangThai === "Chờ duyệt"
+          ? `<button class="button small" data-action="decide-correction:${x.Id}">Xử lý</button>`
+          : " ",
+      ]),
+    );
+}
+
+async function renderAdminCore() {
+  const [users, audit, logins, check] = await Promise.all([
+    api("/api/users"),
+    api("/api/audit"),
+    api("/api/logins"),
+    api("/api/audit/verify"),
+  ]);
+  $("#content").innerHTML =
+    heading(
+      "Quản trị hệ thống",
+      "Quản lý tài khoản và kiểm tra chuỗi nhật ký thao tác.",
+      button("Tạo tài khoản", "new-user", "primary"),
+    ) +
+    `<div class="notice" style="margin-bottom:18px">Chuỗi nhật ký: <strong>${check.valid ? `Hợp lệ · ${check.checked} bản ghi` : `Phát hiện thay đổi tại bản ghi ${check.first_bad_id}`}</strong></div><div class="table-head"><h2>Tài khoản</h2></div>` +
+    table(
+      ["Tên đăng nhập", "Họ tên", "Vai trò", "Đơn vị", "Trạng thái", ""],
+      users.map((x) => [
+        esc(x.TenDangNhap),
+        esc(x.HoTen),
+        esc(roleName[x.MaNhom]),
+        esc(x.PhamViDonVi || "Toàn hệ thống"),
+        pill(x.HoatDong ? "Đang hoạt động" : "Đã khóa"),
+        x.Id !== state.user.Id
+          ? `<button class="button small" data-action="toggle-user:${x.Id}:${x.HoatDong ? 0 : 1}">${x.HoatDong ? "Tắt" : "Bật"}</button>`
+          : "",
+      ]),
+    ) +
+    `<div class="section-grid" style="margin-top:18px"><section><div class="table-head"><h2>Nhật ký thao tác</h2></div>${table(
+      ["Lúc", "Người dùng", "Hành động", "Đối tượng"],
+      audit
+        .slice(0, 20)
+        .map((x) => [
+          dateText(x.ThoiGian),
+          esc(x.TenDangNhap),
+          esc(x.HanhDong),
+          `${esc(x.DoiTuong)} · ${esc(x.MaDoiTuong)}`,
+        ]),
+    )}</section><section><div class="table-head"><h2>Lịch sử đăng nhập</h2></div>${table(
+      ["Lúc", "Tài khoản", "Kết quả"],
+      logins
+        .slice(0, 20)
+        .map((x) => [
+          dateText(x.ThoiGian),
+          esc(x.TenDangNhap),
+          pill(x.ThanhCong ? "Thành công" : "Thất bại"),
+        ]),
+    )}</section></div>`;
+}
+
+async function renderAccountCore() {
+  $("#content").innerHTML =
+    heading(
+      "Tài khoản của tôi",
+      "Thông tin phiên đăng nhập và bảo vệ tài khoản.",
+    ) +
+    `<div class="card section-card" style="max-width:540px"><div class="kv"><span>Tên đăng nhập</span><strong>${esc(state.user.TenDangNhap)}</strong></div><div class="kv"><span>Họ tên</span><strong>${esc(state.user.HoTen)}</strong></div><div class="kv"><span>Vai trò</span><strong>${esc(roleName[state.user.MaNhom])}</strong></div><div class="kv"><span>Phạm vi đơn vị</span><strong>${esc(state.user.PhamViDonVi || "Theo vai trò")}</strong></div><div style="display:flex;gap:9px;margin-top:22px">${button("Đổi mật khẩu", "change-password", "primary")}${button("Đăng xuất", "logout")}</div></div>`;
+}
+
+async function renderAdmin() {
+  await renderAdminCore();
+  const [rights, backups] = await Promise.all([
+    api("/api/permissions"),
+    api("/api/backups"),
+  ]);
+  $("#content .page-actions").insertAdjacentHTML(
+    "beforeend",
+    button("Sao lưu ngay", "backup-now"),
+  );
+  $("#content").insertAdjacentHTML(
+    "beforeend",
+    `<div class="table-head" style="margin-top:22px"><h2>Phân quyền nghiệp vụ</h2></div>` +
+      table(
+        ["Mã", "Chức năng", "Nhóm phụ trách", "Quyền thao tác"],
+        rights.map((x) => [
+          esc(x.code),
+          esc(x.title),
+          esc(roleName[x.role]),
+          `<button class="button small ${x.granted ? "secondary" : ""}" data-action="permission:${x.role}:${x.code}:${x.granted ? 0 : 1}">${x.granted ? "Đang cấp · Thu hồi" : "Đã thu hồi · Cấp lại"}</button>`,
+        ]),
+      ),
+  );
+  $("#content").insertAdjacentHTML(
+    "beforeend",
+    `<div class="table-head" style="margin-top:22px"><h2>Sao lưu và phục hồi thử</h2></div>` +
+      table(
+        ["Mã", "Thời gian", "Tệp mã hóa", "Kết quả", ""],
+        backups.map((x) => [
+          esc(x.Id),
+          dateTimeText(x.ThoiGian),
+          esc(x.TepSaoLuu.split(/[\\/]/).pop()),
+          pill(x.KetQua),
+          `<button class="button small" data-action="restore-test:${x.Id}">Thử phục hồi</button>`,
+        ]),
+      ),
+  );
+}
+
+async function renderAccount() {
+  await renderAccountCore();
+  const items = queueItems().filter(
+    (item) => item.user === state.user.TenDangNhap,
+  );
+  $("#content").insertAdjacentHTML(
+    "beforeend",
+    `<div class="card section-card" style="max-width:680px;margin-top:18px"><h2 style="font-family:Cambria,Georgia,serif;margin:0 0 10px">Hàng đợi khi mất kết nối</h2><p class="small-note">Nội dung được mã hóa trên trình duyệt bằng khóa tạo từ mật khẩu đăng nhập. Hệ thống chỉ tự áp dụng khi kiểm tra lại điều kiện nghiệp vụ thành công.</p><p><strong>${items.length}</strong> thao tác đang chờ hoặc cần xem lại</p><div class="compact-list">${items.map((item) => `<div class="compact-item"><span>${dateTimeText(item.created)} · ${item.status === "conflict" ? "Cần xử lý xung đột" : "Chờ đồng bộ"}<br><small>${esc(item.error || "")}</small></span><button class="button small" data-action="discard-queue:${item.id}">Bỏ</button></div>`).join("")}</div><div style="margin-top:15px">${button("Đồng bộ lại", "sync-queue", "primary")}</div></div>`,
+  );
+}
+
+async function renderPlans() {
+  await renderPlansCore();
+  const rows = await api("/api/deviations");
+  $("#content").insertAdjacentHTML(
+    "beforeend",
+    `<div class="table-head" style="margin-top:22px"><h2>Kế hoạch so với thực tế</h2></div>` +
+      table(
+        ["Học viên", "Công đoạn", "Mốc kế hoạch", "Thực tế", "Độ lệch", "Mức"],
+        rows.map((x) => [
+          `<a class="row-link" href="#" data-case="${esc(x.MaHV)}">${esc(x.MaHV)} · ${esc(x.HoTen)}</a>`,
+          esc(x.CongDoan),
+          dateText(x.MocKeHoach),
+          dateText(x.NgayThucTe),
+          `${x.DoLech} ngày`,
+          pill(
+            x.MucDo === 3
+              ? "Quá hạn"
+              : x.MucDo === 2
+                ? "Cần theo dõi"
+                : x.TrangThai,
+          ),
+        ]),
+      ),
+  );
+}
+
+async function renderEvents() {
+  const rows = await api("/api/events");
+  $("#content").innerHTML =
+    heading(
+      "Giám sát hệ thống",
+      "Sự kiện đăng nhập bất thường, dữ liệu nhập lỗi, truy cập lý lịch hàng loạt và thao tác ngoài giờ.",
+    ) +
+    table(
+      ["Thời gian", "Loại sự kiện", "Mức", "Tài khoản", "Nội dung"],
+      rows.map((x) => [
+        dateTimeText(x.ThoiGian),
+        esc(x.LoaiSuKien),
+        pill(x.MucDo === 3 ? "Cao" : x.MucDo === 2 ? "Vừa" : "Thấp"),
+        esc(x.TenDangNhap || "Hệ thống"),
+        esc(x.NoiDung),
+      ]),
+    );
+}
+
+async function renderReports() {
+  await renderReportsCore();
+  $("#content .page-actions").insertAdjacentHTML(
+    "beforeend",
+    `<a class="button secondary" href="/api/exports/admitted.csv">Xuất người mới kết nạp</a><a class="button secondary" href="/api/exports/pseudonymized.csv">Xuất thống kê giả danh</a><button class="button secondary" data-action="print-report">In báo cáo</button>`,
+  );
+  const reports = await api("/api/reports");
+  if (reports.length)
+    $("#content").insertAdjacentHTML(
+      "beforeend",
+      `<p class="small-note" style="margin-top:12px">Tải báo cáo đã lưu: ${reports
+        .slice(0, 8)
+        .map(
+          (x) =>
+            `<a class="row-link" href="/api/reports/${x.Id}/csv">#${x.Id}</a>`,
+        )
+        .join(" · ")}</p>`,
+    );
+}
+
+async function renderSources() {
+  const rows = await api("/api/source-lists");
+  state.cache.sources = rows;
+  $("#content").innerHTML =
+    heading(
+      "Danh sách nguồn",
+      "Cán bộ lập danh sách theo tiêu chí; chi bộ thông qua sau khi kiểm tra.",
+      state.user.MaNhom === "canbo"
+        ? button("Đề xuất danh sách", "step:1.2", "primary")
+        : "",
+    ) +
+    `<div class="filter-bar">${state.user.MaNhom === "canbo" ? button("Gợi ý học viên đủ điều kiện", "candidates") : ""}</div>` +
+    table(
+      ["Mã", "Tên đợt", "Đơn vị", "Năm học", "Học viên", "Trạng thái", ""],
+      rows.map((x) => [
+        esc(x.Id),
+        esc(x.TenDot),
+        esc(x.DonVi),
+        esc(x.NamHoc),
+        esc(x.MaHVList || "—"),
+        pill(statusName[x.TrangThaiDuyet] || "Chờ xét"),
+        state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
+          ? `<button class="button small" data-action="approve-source:${x.Id}">Xét duyệt</button>`
+          : state.user.MaNhom === "canbo" && x.TrangThaiDuyet !== 3
+            ? `<button class="button small" data-action="edit-source:${x.Id}">Điều chỉnh</button>`
+            : "",
+      ]),
+    );
+}

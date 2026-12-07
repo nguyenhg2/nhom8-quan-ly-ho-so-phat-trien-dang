@@ -1,0 +1,66 @@
+# Hệ thống quản lý hồ sơ phát triển Đảng — Nhóm 8
+
+Ứng dụng web nội bộ theo bản báo cáo mới nhất do người dùng cung cấp: `Nhom8_QL_HoSoPhatTrienDang (1).docx` (sửa ngày 07/12/2026, 21:00). Giao diện tiếng Việt, API FastAPI và CSDL SQL Server. Dữ liệu mẫu hoàn toàn giả lập.
+
+## Chạy tại máy hiện tại
+
+Yêu cầu Python 3.13, SQL Server 2022 Express đang chạy trên máy, ODBC Driver 17 for SQL Server và tài khoản Windows có quyền tạo CSDL. Từ thư mục dự án trong PowerShell:
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Mở `http://127.0.0.1:8000`. Lần chạy đầu tạo CSDL `HTTT_PhatTrienDang_Nhom8`, chạy các migration, tạo khóa mã hóa và dữ liệu mẫu. Nếu SQL Server ở máy khác, đặt `HTTT_SQL_SERVER` trong `.env`; cũng có thể đặt `HTTT_DB_NAME` và `HTTT_ODBC_DRIVER`. Kết nối dùng Windows Integrated Authentication. `.env` chứa khóa bí mật được tạo tự động; cần giữ riêng tư và sao lưu an toàn cùng CSDL. Không dùng tài khoản quản trị SQL Server cho triển khai thật.
+
+| Vai trò | Tài khoản mẫu |
+|---|---|
+| Cán bộ quản lý học viên | `canbo1` |
+| Chi ủy | `chiuy1` |
+| Cán bộ tổ chức | `tochuc1` |
+| Học viên | `hocvien1` |
+| Quản trị | `admin` |
+
+Mật khẩu mẫu chung: `Demo@12345`. Đổi ngay sau khi đăng nhập. Các tài khoản này chỉ phục vụ trình diễn.
+
+## Phạm vi đã triển khai
+
+- Toàn bộ 23 chức năng đánh số 1.1–3.7 của báo cáo, theo ba giai đoạn: nguồn và hồ sơ đầu vào; thẩm tra và kết nạp; dự bị, chính thức và báo cáo. Form được tạo theo quyền của từng vai trò. Một số bước yêu cầu tải PDF, PNG hoặc JPEG trước khi lưu. Lý lịch lưu được dân tộc, hoàn cảnh kinh tế và từng thân nhân; phiếu xác minh lưu được nhiều nội dung chi tiết.
+- Danh mục học viên và đảng viên; nhập kết quả học tập theo lô CSV và báo lỗi từng dòng; tiêu chí gợi ý nguồn gồm điểm trung bình, năng lực chỉ huy, xếp loại rèn luyện và thời hạn kỷ luật; danh sách nguồn có phiên bản; kế hoạch, mốc theo học viên, độ lệch thực tế; cảnh báo hạn 60/30 ngày làm việc và 12 tháng dự bị. Trạng thái hồ sơ được suy ra từ các bản ghi nghiệp vụ.
+- Phân quyền theo vai trò và đơn vị; học viên chỉ xem hồ sơ của mình; khóa nghị quyết đã duyệt bằng trigger; kiểm phiếu ít nhất 2/3 **tổng** đảng viên chính thức; mã hóa AES-256 trường lý lịch nhạy cảm trong SQL Server; nhật ký thao tác có chuỗi băm, lịch sử đăng nhập, giám sát truy cập bất thường.
+- Hàng đợi thao tác khi mất mạng được mã hóa AES-GCM trong trình duyệt, đồng bộ có mã chống gửi lặp và ghi nhận xung đột; sao lưu đầy đủ mã hóa AES-GCM, SHA-256, `RESTORE VERIFYONLY`, phục hồi thử vào CSDL tạm và `DBCC CHECKDB`.
+- Báo cáo lưu trong CSDL, in qua trình duyệt, xuất CSV báo cáo, danh sách kết nạp và số liệu giả danh. Yêu cầu điều chỉnh chỉ rõ bảng, khóa bản ghi, trường và giá trị mới; người xử lý khác người gửi, bắt buộc ghi lý do. Chấp thuận sẽ cập nhật bản ghi và mã kiểm tra trong một giao tác, ghi nhật ký, còn nghị quyết tiếp tục bị khóa khi sửa trực tiếp.
+- SQL Server có view `V_TIENTRINH_HOSO` và `V_LECH_KEHOACH` để các màn hình dùng chung một cách tính. `SCHEMA_MIGRATIONS` ghi từng bản nâng cấp đã áp dụng; bản cũ không bị chạy lại mỗi lần khởi động.
+
+Điều chỉnh trực tiếp chỉ hỗ trợ một số trường đã kiểm soát của `HOCVIEN`, `DSNGUON` và bốn bảng nghị quyết; các trường khác cần quy trình bổ sung riêng. Các mục chưa tự động hóa hoàn toàn trong bản triển khai này: đăng ký lịch tác vụ trên Windows, biểu mẫu in chuyên biệt cho từng loại hồ sơ và thao tác sửa/xóa đối với mọi bảng nghiệp vụ. Không nên xem bản demo là hệ thống vận hành chính thức với dữ liệu thật cho đến khi hoàn thiện các mục đó và đánh giá bảo mật triển khai.
+
+## Bảo trì
+
+Các lệnh sau đã sẵn để gắn vào Windows Task Scheduler bằng tài khoản dịch vụ có quyền SQL Server phù hợp:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.maintenance alerts
+.\.venv\Scripts\python.exe -m scripts.maintenance backup
+.\.venv\Scripts\python.exe -m scripts.maintenance log-backup
+.\.venv\Scripts\python.exe -m scripts.maintenance restore-test
+```
+
+Gợi ý lịch: quét cảnh báo hằng ngày, sao lưu đầy đủ hằng tuần, sao lưu nhật ký giao dịch hằng giờ, phục hồi thử hằng tháng. Cần tạo bản đầy đủ trước lần sao lưu nhật ký đầu tiên; lệnh đầy đủ chuyển CSDL sang chế độ phục hồi `FULL`. Lệnh `restore-test --backup-id N` kiểm tra một bản đầy đủ cụ thể. Tệp đầy đủ dùng `.bak.enc`, nhật ký dùng `.trn.enc`; bản rõ tạm được xóa sau mã hóa hoặc kiểm tra. Giữ nguyên khóa `HTTT_BACKUP_FILE_KEY` trong `.env` để mở bản sao lưu về sau. Cần sao chép tệp mã hóa và khóa tới nơi lưu trữ an toàn riêng.
+
+## Kiểm thử
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+Get-ChildItem web/*.js | ForEach-Object { node --check $_.FullName }
+.\.venv\Scripts\python.exe scripts/browser_smoke.py
+```
+
+Kiểm thử tích hợp tạo CSDL riêng rồi xóa sau khi chạy. Bài kiểm thử đi qua 23 bước, cả trường hợp thiếu hồ sơ, sai phạm vi, phiếu không đạt 2/3, 12 tháng dự bị, thẩm định lại, xung đột đồng bộ, khóa tài khoản, nâng cấp CSDL và phục hồi sao lưu. Kiểm thử trình duyệt dùng Playwright và Microsoft Edge có sẵn trên máy. Ảnh kiểm tra nằm tại `data/qa/` và không đưa vào mã nguồn.
+
+## Cấu trúc
+
+`app/main.py` chỉ khởi động ứng dụng. API nằm trong `app/api_auth.py`, `api_records.py`, `api_planning.py`, `api_admin.py`. Tên, quyền và trường nhập của 23 bước ở `app/steps.py`; thứ tự nghiệp vụ và kiểm tra dữ liệu ở `app/workflow.py`. Mã hóa lý lịch ở `app/biodata.py`. Giao diện chia thành `web/core.js`, `pages.js`, `actions.js`; trình duyệt tải trực tiếp, không cần bước build. `db/schema.sql` là lược đồ gốc; thay đổi tiếp theo phải tạo tệp SQL đánh số mới trong `db/migrations/`, không sửa migration đã áp dụng. `tests/` chứa kiểm thử tích hợp; `scripts/` chứa kiểm tra trình duyệt và bảo trì. Dữ liệu, bản sao lưu và `.env` được loại khỏi Git.
+
+Muốn thêm một bước nghiệp vụ: khai báo form trong `app/steps.py`, thêm kiểm tra và thao tác lưu trong `app/workflow.py`, tạo migration nếu cần cột/bảng mới, rồi bổ sung trường hợp kiểm thử trong `tests/test_workflow.py`. Có thể định dạng lại mã bằng `python -m black app tests scripts` và `npm exec --yes --package=prettier@3.10.2 -- prettier --write web/*.js web/style.css`.

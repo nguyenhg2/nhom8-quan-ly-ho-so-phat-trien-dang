@@ -1,0 +1,84 @@
+"""Run after the local server starts: python scripts/browser_smoke.py."""
+
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+BASE = "http://127.0.0.1:8000"
+
+
+def run():
+    output = ROOT / "data" / "qa"
+    output.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, executable_path=str(EDGE))
+        page = browser.new_page(
+            viewport={"width": 1440, "height": 900}, device_scale_factor=1
+        )
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(BASE, wait_until="networkidle")
+        assert page.get_by_role("heading", name="Đăng nhập hệ thống").is_visible()
+        page.locator("input[name=username]").fill("canbo1")
+        page.locator("input[name=password]").fill("Demo@12345")
+        page.get_by_role("button", name="Đăng nhập").click()
+        page.get_by_role("heading", name="Tổng quan điều hành").wait_for()
+        page.screenshot(path=str(output / "desktop.png"), full_page=True)
+        page.locator(".nav-link[data-page=cases]").click()
+        page.get_by_role("heading", name="Hồ sơ học viên").wait_for()
+        page.locator("#case-search").fill("HV000001")
+        assert page.locator("#case-table tbody tr").count() == 1
+        page.get_by_role("button", name="Xem hồ sơ").click()
+        page.get_by_role("heading", name="Chi tiết hồ sơ").wait_for()
+        assert page.get_by_role("button", name="In hồ sơ").is_visible()
+        assert "HV000001" in page.locator("#content").inner_text()
+        page.locator(".nav-link[data-page=workflow]").click()
+        page.get_by_role("heading", name="Nghiệp vụ hồ sơ").wait_for()
+        page.get_by_role("button", name="Mở").first.click()
+        assert page.get_by_role("dialog").is_visible()
+        page.get_by_role("button", name="Hủy").click()
+        page.locator(".nav-link[data-page=corrections]").click()
+        page.get_by_role("heading", name="Yêu cầu điều chỉnh").wait_for()
+        page.get_by_role("button", name="Tạo yêu cầu").click()
+        assert page.locator("#modal-form [name=KhoaBanGhi]").is_visible()
+        assert page.locator("#modal-form [name=NoiDungDeNghi]").is_visible()
+        page.get_by_role("button", name="Hủy").click()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(BASE, wait_until="networkidle")
+        page.get_by_role("heading", name="Tổng quan điều hành").wait_for()
+        page.screenshot(path=str(output / "mobile.png"), full_page=True)
+        admin = browser.new_page(viewport={"width": 1440, "height": 900})
+        admin.on("pageerror", lambda error: errors.append(str(error)))
+        admin.goto(BASE, wait_until="networkidle")
+        admin.locator("input[name=username]").fill("admin")
+        admin.locator("input[name=password]").fill("Demo@12345")
+        admin.get_by_role("button", name="Đăng nhập").click()
+        admin.get_by_role("heading", name="Quản trị hệ thống").wait_for()
+        admin.get_by_role("heading", name="Phân quyền nghiệp vụ").wait_for()
+        admin.get_by_role("heading", name="Sao lưu và phục hồi thử").wait_for()
+        admin.screenshot(path=str(output / "admin.png"), full_page=True)
+        organizer = browser.new_page(viewport={"width": 1440, "height": 900})
+        organizer.on("pageerror", lambda error: errors.append(str(error)))
+        organizer.goto(BASE, wait_until="networkidle")
+        organizer.locator("input[name=username]").fill("tochuc1")
+        organizer.locator("input[name=password]").fill("Demo@12345")
+        organizer.get_by_role("button", name="Đăng nhập").click()
+        organizer.get_by_role("heading", name="Tổng quan điều hành").wait_for()
+        organizer.locator(".nav-link[data-page=plans]").click()
+        organizer.get_by_role("heading", name="Kế hoạch & tiêu chí").wait_for()
+        organizer.get_by_role("button", name="Thêm tiêu chí").click()
+        assert organizer.locator("#modal-form [name=DiemChiHuyToiThieu]").is_visible()
+        organizer.get_by_role("button", name="Hủy").click()
+        organizer.locator(".nav-link[data-page=events]").click()
+        organizer.get_by_role("heading", name="Giám sát hệ thống").wait_for()
+        organizer.locator(".nav-link[data-page=reports]").click()
+        organizer.get_by_role("heading", name="Báo cáo thống kê").wait_for()
+        assert not errors, errors
+        browser.close()
+    print("Browser smoke OK; screenshots in data/qa")
+
+
+if __name__ == "__main__":
+    run()

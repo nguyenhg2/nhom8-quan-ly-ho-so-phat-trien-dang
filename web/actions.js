@@ -1,0 +1,621 @@
+function parseCsv(text) {
+  const lines = text
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .filter((line) => line.trim());
+  if (lines.length < 2)
+    throw new Error("CSV cần dòng tiêu đề và ít nhất một dòng dữ liệu");
+  const delimiter = lines[0].includes(";") ? ";" : ",";
+  const parse = (line) => {
+    const cells = [];
+    let cell = "",
+      quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const char = line[i];
+      if (char === '"') {
+        if (quoted && line[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else quoted = !quoted;
+      } else if (char === delimiter && !quoted) {
+        cells.push(cell.trim());
+        cell = "";
+      } else cell += char;
+    }
+    cells.push(cell.trim());
+    return cells;
+  };
+  const headers = parse(lines[0]);
+  const required = [
+    "MaHV",
+    "NamHoc",
+    "HocKy",
+    "DiemTB",
+    "XepLoaiHT",
+    "XepLoaiRL",
+  ];
+  if (!required.every((name) => headers.includes(name)))
+    throw new Error(
+      "CSV cần cột MaHV, NamHoc, HocKy, DiemTB, XepLoaiHT, XepLoaiRL",
+    );
+  return lines
+    .slice(1)
+    .map((line) =>
+      Object.fromEntries(
+        parse(line).map((value, index) => [headers[index], value]),
+      ),
+    );
+}
+
+async function handleExtendedAction(action) {
+  const [name, arg, arg2, arg3] = action.split(":");
+  if (name === "new-member") {
+    simpleForm(
+      "Thêm đảng viên chính thức",
+      [
+        { name: "MaDV", label: "Mã đảng viên" },
+        { name: "HoTen", label: "Họ tên" },
+        { name: "NgayChinhThuc", label: "Ngày chính thức", type: "date" },
+        {
+          name: "NgayBatDauCungHoc",
+          label: "Bắt đầu cùng học tập",
+          type: "date",
+        },
+      ],
+      "/api/members",
+    );
+    return true;
+  }
+  if (name === "bulk-results") {
+    modal(
+      "Nhập kết quả học tập theo lô",
+      "CSV UTF-8, tối đa 1.000 dòng. Cột: MaHV, NamHoc, HocKy, DiemTB, XepLoaiHT, XepLoaiRL, KyLuatDen.",
+      [
+        {
+          name: "csv",
+          label: "Tệp CSV",
+          type: "file",
+          accept: ".csv,text/csv",
+        },
+      ],
+      "Nhập dữ liệu",
+      async (values) => {
+        const records = parseCsv(await values.csv.text());
+        const result = await api("/api/results/bulk", {
+          method: "POST",
+          body: JSON.stringify({ rows: records }),
+        });
+        if (result.errors.length)
+          notify(
+            `Đã lưu ${result.saved} dòng; lỗi ở dòng ${result.errors.map((x) => x.row).join(", ")}`,
+            true,
+          );
+        else notify(`Đã lưu ${result.saved} dòng`);
+      },
+    );
+    return true;
+  }
+  if (name === "permission") {
+    await api(`/api/permissions/${arg}/${arg2}`, {
+      method: "PATCH",
+      body: JSON.stringify({ granted: arg3 === "1" }),
+    });
+    notify("Đã cập nhật quyền");
+    await renderPage();
+    return true;
+  }
+  if (name === "edit-source") {
+    const source = (state.cache.sources || []).find(
+      (x) => String(x.Id) === arg,
+    );
+    if (!source) throw new Error("Không tìm thấy danh sách nguồn");
+    modal(
+      "Điều chỉnh danh sách nguồn",
+      `${source.TenDot} · ${source.DonVi}`,
+      [
+        {
+          name: "MaHVList",
+          label: "Danh sách mã học viên",
+          type: "textarea",
+          value: source.MaHVList,
+        },
+      ],
+      "Lưu điều chỉnh",
+      async (values) => {
+        await api(`/api/source-lists/${source.Id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            MaHVList: values.MaHVList,
+            PhienBan: source.PhienBan,
+          }),
+        });
+      },
+    );
+    return true;
+  }
+  if (name === "print-report") {
+    window.print();
+    return true;
+  }
+  if (name === "backup-now") {
+    await api("/api/backups", { method: "POST" });
+    notify("Đã sao lưu và kiểm tra bản mã hóa");
+    await renderPage();
+    return true;
+  }
+  if (name === "restore-test") {
+    await api(`/api/backups/${arg}/restore-test`, { method: "POST" });
+    notify("Đã phục hồi thử và kiểm tra CSDL");
+    await renderPage();
+    return true;
+  }
+  if (name === "sync-queue") {
+    if (!state.offlineKey)
+      throw new Error("Hãy đăng nhập lại để mở khóa hàng đợi");
+    await syncOffline();
+    return true;
+  }
+  if (name === "discard-queue") {
+    if (!confirm("Bỏ thao tác đã lưu trên thiết bị này?")) return true;
+    saveQueue(queueItems().filter((item) => item.id !== arg));
+    await renderPage();
+    return true;
+  }
+  if (name === "change-password") {
+    modal(
+      "Đổi mật khẩu",
+      "Mật khẩu mới cần ít nhất 12 ký tự.",
+      [
+        { name: "old_password", label: "Mật khẩu hiện tại", type: "password" },
+        { name: "new_password", label: "Mật khẩu mới", type: "password" },
+      ],
+      "Đổi mật khẩu",
+      async (values) => {
+        const username = state.user.TenDangNhap;
+        const oldKey =
+          state.offlineKey ||
+          (await deriveOfflineKey(username, values.old_password));
+        const newKey = await deriveOfflineKey(username, values.new_password);
+        const reencrypted = await reencryptQueue(username, oldKey, newKey);
+        await api("/api/change-password", {
+          method: "POST",
+          body: JSON.stringify(values),
+        });
+        saveQueue(reencrypted);
+        state.offlineKey = newKey;
+      },
+    );
+    return true;
+  }
+  return false;
+}
+
+function modal(title, subtitle, fields, submit, onSubmit) {
+  const root = $("#modal-root");
+  root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><div><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div><button class="icon-button" type="button" data-close aria-label="Đóng">✕</button></div><form id="modal-form"><div class="modal-body"><div class="form-grid">${fields.map(renderField).join("")}</div><div class="form-error inline" id="modal-error" role="alert"></div></div><div class="modal-foot"><button class="button" type="button" data-close>Hủy</button><button class="button primary" type="submit">${esc(submit)}</button></div></form></div></div>`;
+  $("#modal-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const save = form.querySelector("button[type=submit]");
+    save.disabled = true;
+    $("#modal-error").textContent = "";
+    try {
+      const values = {};
+      for (const [key, val] of new FormData(form).entries())
+        if (!(val instanceof File) || val.name) values[key] = val;
+      const result = await onSubmit(values);
+      root.innerHTML = "";
+      notify(
+        result?.queued
+          ? "Đã mã hóa vào hàng đợi; sẽ đồng bộ khi có mạng"
+          : "Đã lưu thành công",
+      );
+      if (!result?.queued) await renderPage();
+    } catch (error) {
+      const message = $("#modal-error");
+      if (message) message.textContent = error.message;
+      else notify(error.message, true);
+      save.disabled = false;
+    }
+  };
+  root.querySelector("[name]:not([type=hidden])")?.focus();
+}
+function localToday() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function currentSchoolYear() {
+  const now = new Date();
+  const firstYear = now.getFullYear() - (now.getMonth() < 8 ? 1 : 0);
+  return `${firstYear}-${firstYear + 1}`;
+}
+function renderField(item) {
+  const name = esc(item.name),
+    label = esc(item.label),
+    required = item.required !== false ? "required" : "",
+    val = item.value != null ? esc(item.value) : "";
+  let input = "";
+  if (item.type === "select")
+    input = `<select name="${name}" ${required}><option value="">Chọn…</option>${(item.options || []).map((x) => `<option value="${esc(x)}" ${x === item.value ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+  else if (["textarea", "json"].includes(item.type))
+    input = `<textarea name="${name}" ${required} placeholder="${item.type === "json" ? 'Ví dụ: [{"QuanHe":"Bố","HoTen":"..."}]' : "Nhập nội dung"}">${val}</textarea>`;
+  else
+    input = `<input name="${name}" type="${item.type || "text"}" ${required} value="${item.type === "file" ? "" : val}" ${item.type === "number" ? "step=any" : ""} ${item.type === "file" ? `accept="${esc(item.accept || ".pdf,.png,.jpg,.jpeg")}"` : ""}>`;
+  return `<div class="field ${["textarea", "json", "file"].includes(item.type) ? "full" : ""}"><label>${label}${item.required !== false ? " *" : ""}${input}</label></div>`;
+}
+async function submitOrQueue(code, values) {
+  try {
+    return await api(`/api/actions/${encodeURIComponent(code)}`, {
+      method: "POST",
+      body: JSON.stringify(values),
+    });
+  } catch (error) {
+    if (
+      OFFLINE_ACTIONS.has(code) &&
+      (!navigator.onLine || error instanceof TypeError)
+    ) {
+      await queueAction(code, values);
+      return { queued: true };
+    }
+    throw error;
+  }
+}
+async function openStep(code, extra = {}) {
+  if (!state.meta) state.meta = await api("/api/meta");
+  const step = state.meta.steps.find((x) => x.code === code);
+  if (!step) {
+    notify("Bạn không có quyền mở bước này", true);
+    return;
+  }
+  const fields = step.fields.map((x) => ({
+    ...x,
+    value:
+      extra[x.name] ??
+      (x.name === "MaHV" ? state.selectedCase : null) ??
+      ([
+        "NgayLap",
+        "NgayNop",
+        "NgayCap",
+        "NgayHop",
+        "NgayQD",
+        "NgayLe",
+        "NgayGT",
+        "NgayNQ",
+        "NgayThamDinh",
+        "NgayThamTra",
+        "TuNgay",
+        "DenNgay",
+      ].includes(x.name)
+        ? localToday()
+        : null) ??
+      (x.name === "NamHoc" ? currentSchoolYear() : null) ??
+      (x.name === "DonVi" ? state.user.PhamViDonVi : null),
+  }));
+  modal(
+    `${code} · ${step.title}`,
+    "Dữ liệu được kiểm tra và lưu vào hồ sơ tương ứng.",
+    fields,
+    "Ghi nhận",
+    async (values) => {
+      const file = values.TepDinhKem;
+      if (file instanceof File && file.name) {
+        const student = values.MaHV;
+        if (!student) throw new Error("Cần mã học viên để tải tệp");
+        const form = new FormData();
+        form.append("ma", student);
+        form.append("file", file);
+        const uploaded = await api("/api/files", {
+          method: "POST",
+          body: form,
+        });
+        values.TepDinhKem = uploaded.name;
+      } else delete values.TepDinhKem;
+      const result = await submitOrQueue(code, values);
+      if (result.late)
+        notify("Đã ghi nhận; hồ sơ đã quá thời hạn theo quy định", true);
+      return result;
+    },
+  );
+}
+
+function simpleForm(title, fields, path, method = "POST", after) {
+  modal(
+    title,
+    "Vui lòng kiểm tra thông tin trước khi lưu.",
+    fields,
+    "Lưu",
+    async (values) => {
+      await api(path, { method, body: JSON.stringify(values) });
+      if (after) after();
+    },
+  );
+}
+async function handleAction(action) {
+  const [name, arg, arg2] = action.split(":");
+  if (name === "step") return openStep(arg, arg2 ? { DsNguonId: arg2 } : {});
+  if (name === "goto-workflow") return navigate("workflow");
+  if (name === "new-student")
+    return simpleForm(
+      "Thêm học viên",
+      [
+        { name: "MaHV", label: "Mã học viên" },
+        { name: "HoTen", label: "Họ tên" },
+        { name: "Lop", label: "Lớp", required: false },
+        { name: "KhoaHoc", label: "Khóa", required: false },
+        { name: "NgaySinh", label: "Ngày sinh", type: "date", required: false },
+      ],
+      "/api/students",
+    );
+  if (name === "approve-source") return openStep("1.3", { DsNguonId: arg });
+  if (name === "candidates") {
+    const year = prompt("Năm học cần rà soát", currentSchoolYear());
+    if (!year) return;
+    const data = await api(`/api/candidates?year=${encodeURIComponent(year)}`);
+    modal(
+      "Gợi ý học viên vào nguồn",
+      data.criteria
+        ? `Tiêu chí: điểm ≥ ${data.criteria.DiemToiThieu}, năng lực chỉ huy ≥ ${data.criteria.DiemChiHuyToiThieu}, rèn luyện ≥ ${data.criteria.XepLoaiRLToiThieu}`
+        : "Chưa có tiêu chí đã duyệt",
+      [
+        {
+          name: "DanhSach",
+          label: "Học viên đủ điều kiện (sao chép để lập danh sách)",
+          type: "textarea",
+          value: data.items
+            .filter((x) => x.eligible)
+            .map((x) => x.MaHV)
+            .join(", "),
+          required: false,
+        },
+      ],
+      "Đóng",
+      async () => {},
+    );
+    return;
+  }
+  if (name === "new-plan")
+    return simpleForm(
+      "Lập kế hoạch",
+      [
+        { name: "TenKeHoach", label: "Tên kế hoạch" },
+        { name: "NamHoc", label: "Năm học", value: currentSchoolYear() },
+        { name: "DonVi", label: "Đơn vị" },
+        { name: "ChiTieuNguon", label: "Chỉ tiêu nguồn", type: "number" },
+        { name: "ChiTieuKetNap", label: "Chỉ tiêu kết nạp", type: "number" },
+      ],
+      "/api/plans",
+    );
+  if (name === "new-criteria")
+    return simpleForm(
+      "Thêm tiêu chí",
+      [
+        { name: "TenDot", label: "Tên đợt" },
+        { name: "NamHoc", label: "Năm học", value: currentSchoolYear() },
+        { name: "DiemToiThieu", label: "Điểm tối thiểu", type: "number" },
+        {
+          name: "DiemChiHuyToiThieu",
+          label: "Điểm năng lực chỉ huy tối thiểu",
+          type: "number",
+          value: 0,
+        },
+        {
+          name: "XepLoaiRLToiThieu",
+          label: "Rèn luyện tối thiểu",
+          type: "select",
+          options: ["Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc"],
+        },
+      ],
+      "/api/criteria",
+    );
+  if (name === "approve-plan" || name === "approve-criteria") {
+    if (!confirm("Xác nhận duyệt bản ghi này?")) return;
+    await api(
+      `/api/${name === "approve-plan" ? "plans" : "criteria"}/${arg}/approve`,
+      { method: "PATCH" },
+    );
+    notify("Đã duyệt");
+    return renderPage();
+  }
+  if (name === "milestone")
+    return simpleForm(
+      "Thêm mốc kế hoạch",
+      [
+        { name: "MaHV", label: "Mã học viên" },
+        {
+          name: "CongDoan",
+          label: "Công đoạn",
+          type: "select",
+          options: [
+            "Bồi dưỡng",
+            "Nộp đơn",
+            "Thẩm tra",
+            "Xét kết nạp",
+            "Quyết định",
+            "Công nhận",
+          ],
+        },
+        { name: "MocKeHoach", label: "Ngày kế hoạch", type: "date" },
+      ],
+      `/api/plans/${arg}/milestones`,
+    );
+  if (name === "new-correction")
+    return simpleForm(
+      "Yêu cầu điều chỉnh",
+      [
+        {
+          name: "MaHV",
+          label: "Mã học viên",
+          value: state.user.MaHV || state.selectedCase || "",
+        },
+        {
+          name: "BangDuLieu",
+          label: "Bảng dữ liệu",
+          type: "select",
+          options: [
+            "HOCVIEN",
+            "DSNGUON",
+            "NQKETNAP",
+            "NQDANGUYKN",
+            "NQCHINHTHUC",
+            "NQDANGUYCT",
+          ],
+        },
+        {
+          name: "KhoaBanGhi",
+          label: "Mã bản ghi (mã HV; danh sách nguồn dùng ID)",
+          value: state.user.MaHV || state.selectedCase || "",
+        },
+        {
+          name: "TruongDuLieu",
+          label: "Tên trường cần sửa (ví dụ: Lop, TenDot, SoNQ)",
+        },
+        {
+          name: "NoiDungDeNghi",
+          label: "Giá trị mới đề nghị",
+          type: "textarea",
+        },
+        { name: "LyDo", label: "Lý do đề nghị", type: "textarea" },
+      ],
+      "/api/corrections",
+    );
+  if (name === "decide-correction")
+    return simpleForm(
+      "Xử lý yêu cầu",
+      [
+        {
+          name: "TrangThai",
+          label: "Kết quả",
+          type: "select",
+          options: ["Chấp thuận", "Từ chối"],
+        },
+        { name: "LyDoXuLy", label: "Lý do xử lý", type: "textarea" },
+      ],
+      `/api/corrections/${arg}`,
+      "PATCH",
+    );
+  if (name === "new-user")
+    return simpleForm(
+      "Tạo tài khoản",
+      [
+        { name: "TenDangNhap", label: "Tên đăng nhập" },
+        { name: "HoTen", label: "Họ tên" },
+        { name: "MatKhau", label: "Mật khẩu ban đầu", type: "password" },
+        {
+          name: "MaNhom",
+          label: "Vai trò",
+          type: "select",
+          options: ["canbo", "chiuy", "tochuc", "hocvien", "quantri"],
+        },
+        { name: "PhamViDonVi", label: "Đơn vị", required: false },
+        { name: "MaHV", label: "Mã học viên nếu là học viên", required: false },
+      ],
+      "/api/users",
+    );
+  if (name === "toggle-user") {
+    await api(`/api/users/${arg}/active`, {
+      method: "PATCH",
+      body: JSON.stringify({ active: arg2 === "1" }),
+    });
+    notify("Đã cập nhật tài khoản");
+    return renderPage();
+  }
+  if (name === "change-password")
+    return simpleForm(
+      "Đổi mật khẩu",
+      [
+        { name: "old_password", label: "Mật khẩu hiện tại", type: "password" },
+        {
+          name: "new_password",
+          label: "Mật khẩu mới (≥ 12 ký tự)",
+          type: "password",
+        },
+      ],
+      "/api/change-password",
+    );
+  if (name === "logout") {
+    await api("/api/logout", { method: "POST" });
+    showLogin();
+  }
+}
+
+document.addEventListener("click", async (event) => {
+  const close = event.target.closest("[data-close]");
+  if (close) {
+    $("#modal-root").innerHTML = "";
+    return;
+  }
+  const page = event.target.closest("[data-page]");
+  if (page) {
+    event.preventDefault();
+    return navigate(page.dataset.page);
+  }
+  const caseLink = event.target.closest("[data-case]");
+  if (caseLink) {
+    event.preventDefault();
+    return navigate("case", caseLink.dataset.case);
+  }
+  const action = event.target.closest("[data-action]");
+  if (action) {
+    event.preventDefault();
+    try {
+      if (!(await handleExtendedAction(action.dataset.action)))
+        await handleAction(action.dataset.action);
+    } catch (error) {
+      notify(error.message, true);
+    }
+  }
+});
+document.addEventListener("input", (event) => {
+  if (event.target.id === "case-search") {
+    const q = event.target.value.toLocaleLowerCase("vi");
+    fillCaseTable(
+      (state.cache.cases || []).filter((x) =>
+        `${x.MaHV} ${x.HoTen}`.toLocaleLowerCase("vi").includes(q),
+      ),
+    );
+  }
+});
+$("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  $("#login-error").textContent = "";
+  try {
+    const values = Object.fromEntries(new FormData(form));
+    values.username = values.username.trim();
+    const data = await api("/api/login", {
+      method: "POST",
+      body: JSON.stringify(values),
+    });
+    try {
+      state.offlineKey = await deriveOfflineKey(
+        values.username,
+        values.password,
+      );
+    } catch {
+      state.offlineKey = null;
+    }
+    form.reset();
+    showApp(data.user, data.csrf);
+    state.meta = await api("/api/meta");
+    if (data.user.PhaiDoiMatKhau)
+      notify("Đây là mật khẩu ban đầu. Vui lòng đổi trong Tài khoản của tôi.");
+    syncOffline();
+  } catch (error) {
+    $("#login-error").textContent = error.message;
+  }
+});
+$("#menu-toggle").addEventListener("click", () =>
+  $(".sidebar").classList.toggle("open"),
+);
+$("#account-button").addEventListener("click", () => navigate("account"));
+(async () => {
+  try {
+    const data = await api("/api/me");
+    showApp(data.user, data.csrf);
+    state.meta = await api("/api/meta");
+  } catch {
+    showLogin();
+  }
+})();
+window.addEventListener("online", syncOffline);

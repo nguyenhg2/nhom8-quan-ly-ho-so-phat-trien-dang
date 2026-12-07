@@ -1,0 +1,499 @@
+"""Criteria, plans, alerts, reports, and exports."""
+
+from __future__ import annotations
+import csv
+import hashlib
+import hmac
+import io
+import json
+from datetime import date
+from fastapi import Depends, Response
+from .config import ensure_secret
+from .db import all_rows, connect, one_row, transaction
+from .workflow import audit, business_days, fail
+from fastapi import APIRouter
+from .api_auth import csrf, role, session
+
+router = APIRouter()
+
+
+@router.get("/api/dashboard")
+def dashboard(user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc", "hocvien")
+    with connect() as connection:
+        cursor = connection.cursor()
+        if user["MaNhom"] == "hocvien":
+            scope, args = "h.MaHV=?", [user["MaHV"]]
+        elif user["MaNhom"] in ("canbo", "chiuy"):
+            scope, args = "h.DonVi=?", [user["PhamViDonVi"]]
+        else:
+            scope, args = "1=1", []
+        counts = {}
+        for name, join in {
+            "hoc_vien": "",
+            "trong_nguon": "JOIN CT_DSNGUON c ON c.MaHV=h.MaHV JOIN DSNGUON d ON d.Id=c.DsNguonId AND d.TrangThaiDuyet=3",
+            "da_nop_don": "JOIN DONXIN x ON x.MaHV=h.MaHV",
+            "da_ket_nap": "JOIN QUYETDINH x ON x.MaHV=h.MaHV AND x.Loai=N'Kết nạp'",
+            "chinh_thuc": "JOIN QUYETDINH x ON x.MaHV=h.MaHV AND x.Loai=N'Chính thức'",
+        }.items():
+            counts[name] = cursor.execute(
+                f"SELECT COUNT(DISTINCT h.MaHV) FROM HOCVIEN h {join} WHERE {scope}",
+                *args,
+            ).fetchval()
+        recent = (
+            all_rows(
+                cursor.execute(
+                    "SELECT TOP 8 a.Id,a.HanhDong,a.DoiTuong,a.MaDoiTuong,a.ThoiGian,u.HoTen AS NguoiThucHien "
+                    "FROM NHATKYTHAOTAC a LEFT JOIN NGUOIDUNG u ON u.Id=a.NguoiDungId "
+                    "ORDER BY a.Id DESC"
+                )
+            )
+            if user["MaNhom"] == "tochuc"
+            else []
+        )
+    return {"counts": counts, "recent": recent}
+
+
+@router.get("/api/criteria")
+def criteria(user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    with connect() as connection:
+        return all_rows(
+            connection.cursor().execute(
+                "SELECT Id,TenDot,NamHoc,DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu,BieuThuc,TrangThaiDuyet,NguoiTao FROM TIEUCHIXET ORDER BY Id DESC"
+            )
+        )
+
+
+@router.post("/api/criteria")
+def add_criteria(data: dict, user: dict = Depends(csrf)):
+    role(user, "tochuc")
+    try:
+        score = float(data.get("DiemToiThieu"))
+        command_score = float(data.get("DiemChiHuyToiThieu", 0) or 0)
+    except (TypeError, ValueError):
+        fail("Điểm tối thiểu không hợp lệ")
+    if not 0 <= score <= 10 or not 0 <= command_score <= 10:
+        fail("Điểm phải trong khoảng 0–10")
+    if (
+        not data.get("TenDot")
+        or not data.get("NamHoc")
+        or data.get("XepLoaiRLToiThieu")
+        not in ("Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc")
+    ):
+        fail("Cần đủ tên đợt, năm học và mức rèn luyện")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        expression = f"DiemTB >= {score:g} AND DiemNLCH >= {command_score:g} AND XepLoaiRL >= {data['XepLoaiRLToiThieu']} AND khong_ky_luat"
+        cursor.execute(
+            "INSERT TIEUCHIXET(TenDot,NamHoc,DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu,BieuThuc,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?,?)",
+            data["TenDot"],
+            data["NamHoc"],
+            score,
+            command_score,
+            data["XepLoaiRLToiThieu"],
+            expression,
+            user["TenDangNhap"],
+        )
+        identity = cursor.fetchone()[0]
+        audit(cursor, user, "CREATE", "TIEUCHIXET", str(identity))
+    return {"ok": True, "id": identity}
+
+
+@router.patch("/api/criteria/{identity}/approve")
+def approve_criteria(identity: int, user: dict = Depends(csrf)):
+    role(user, "chiuy")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "UPDATE TIEUCHIXET SET TrangThaiDuyet=3 WHERE Id=? AND TrangThaiDuyet<>3",
+            identity,
+        )
+        if cursor.rowcount != 1:
+            fail("Không tìm thấy tiêu chí chờ duyệt")
+        audit(cursor, user, "APPROVE", "TIEUCHIXET", str(identity))
+    return {"ok": True}
+
+
+@router.get("/api/plans")
+def plans(user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    query = "SELECT p.Id,p.TenKeHoach,p.NamHoc,p.DonVi,p.ChiTieuNguon,p.ChiTieuKetNap,p.TrangThaiDuyet,COUNT(c.Id) AS SoMoc FROM KEHOACHPTD p LEFT JOIN CT_KEHOACHPTD c ON c.KeHoachId=p.Id"
+    params = []
+    if user["MaNhom"] in ("canbo", "chiuy"):
+        query += " WHERE p.DonVi=?"
+        params.append(user["PhamViDonVi"])
+    query += " GROUP BY p.Id,p.TenKeHoach,p.NamHoc,p.DonVi,p.ChiTieuNguon,p.ChiTieuKetNap,p.TrangThaiDuyet ORDER BY p.Id DESC"
+    with connect() as connection:
+        return all_rows(connection.cursor().execute(query, *params))
+
+
+@router.post("/api/plans")
+def add_plan(data: dict, user: dict = Depends(csrf)):
+    role(user, "tochuc")
+    try:
+        target_source = int(data.get("ChiTieuNguon"))
+        target_join = int(data.get("ChiTieuKetNap"))
+    except (TypeError, ValueError):
+        fail("Chỉ tiêu phải là số nguyên")
+    if min(target_source, target_join) < 0 or not all(
+        data.get(key) for key in ("TenKeHoach", "NamHoc", "DonVi")
+    ):
+        fail("Kế hoạch thiếu thông tin hoặc chỉ tiêu âm")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "INSERT KEHOACHPTD(TenKeHoach,NamHoc,DonVi,ChiTieuNguon,ChiTieuKetNap,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
+            data["TenKeHoach"],
+            data["NamHoc"],
+            data["DonVi"],
+            target_source,
+            target_join,
+            user["TenDangNhap"],
+        )
+        identity = cursor.fetchone()[0]
+        audit(cursor, user, "CREATE", "KEHOACHPTD", str(identity))
+    return {"ok": True, "id": identity}
+
+
+@router.patch("/api/plans/{identity}/approve")
+def approve_plan(identity: int, user: dict = Depends(csrf)):
+    role(user, "chiuy")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "UPDATE KEHOACHPTD SET TrangThaiDuyet=3 WHERE Id=? AND DonVi=? AND TrangThaiDuyet<>3",
+            identity,
+            user["PhamViDonVi"],
+        )
+        if cursor.rowcount != 1:
+            fail("Không tìm thấy kế hoạch chờ duyệt trong đơn vị")
+        audit(cursor, user, "APPROVE", "KEHOACHPTD", str(identity))
+    return {"ok": True}
+
+
+@router.post("/api/plans/{identity}/milestones")
+def add_milestone(identity: int, data: dict, user: dict = Depends(csrf)):
+    role(user, "tochuc")
+    if data.get("CongDoan") not in (
+        "Bồi dưỡng",
+        "Nộp đơn",
+        "Thẩm tra",
+        "Xét kết nạp",
+        "Quyết định",
+        "Công nhận",
+    ):
+        fail("Công đoạn không hợp lệ")
+    try:
+        day = date.fromisoformat(data["MocKeHoach"])
+    except (KeyError, ValueError, TypeError):
+        fail("Mốc kế hoạch không hợp lệ")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        plan = one_row(
+            cursor.execute(
+                "SELECT DonVi,TrangThaiDuyet FROM KEHOACHPTD WHERE Id=?", identity
+            )
+        )
+        if not plan or plan["TrangThaiDuyet"] == 3:
+            fail("Chỉ được thêm mốc vào kế hoạch chưa duyệt")
+        person = one_row(
+            cursor.execute("SELECT DonVi FROM HOCVIEN WHERE MaHV=?", data.get("MaHV"))
+        )
+        if not person or person["DonVi"] != plan["DonVi"]:
+            fail("Học viên không thuộc đơn vị của kế hoạch")
+        cursor.execute(
+            "INSERT CT_KEHOACHPTD(KeHoachId,MaHV,CongDoan,MocKeHoach) VALUES(?,?,?,?)",
+            identity,
+            data["MaHV"],
+            data["CongDoan"],
+            day,
+        )
+        audit(cursor, user, "CREATE", "CT_KEHOACHPTD", f"{identity}:{data['MaHV']}")
+    return {"ok": True}
+
+
+@router.get("/api/deviations")
+def deviations(user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    query = "SELECT Id,MaHV,HoTen,DonVi,CongDoan,MocKeHoach,NgayThucTe,DoLech,MucDo,TrangThai FROM V_LECH_KEHOACH"
+    params = []
+    if user["MaNhom"] in ("canbo", "chiuy"):
+        query += " WHERE DonVi=?"
+        params.append(user["PhamViDonVi"])
+    query += " ORDER BY MocKeHoach,MaHV"
+    with connect() as connection:
+        return all_rows(connection.cursor().execute(query, *params))
+
+
+def alert_rows(cursor, user: dict) -> list[dict]:
+    """Calculate live deadlines; the UI never treats reminders as decisions."""
+    today = date.today()
+    records = []
+    query = "SELECT h.MaHV,h.HoTen,h.DonVi,k.NgayHop AS NghiQuyet,qd.NgayQD AS NgayQuyetDinh FROM HOCVIEN h JOIN NQKETNAP k ON k.MaHV=h.MaHV LEFT JOIN QUYETDINH qd ON qd.MaHV=h.MaHV AND qd.Loai=N'Kết nạp'"
+    for item in all_rows(cursor.execute(query)):
+        if user["MaNhom"] == "chiuy" and item["DonVi"] != user["PhamViDonVi"]:
+            continue
+        if item["NgayQuyetDinh"]:
+            continue
+        days = business_days(cursor, date.fromisoformat(item["NghiQuyet"]), today)
+        remaining = 60 - days
+        if remaining <= 10:
+            records.append(
+                {
+                    "MaHV": item["MaHV"],
+                    "HoTen": item["HoTen"],
+                    "DonVi": item["DonVi"],
+                    "Loai": "Quyết định kết nạp",
+                    "SoNgayCon": remaining,
+                    "MucDo": 3 if remaining < 0 else 2,
+                }
+            )
+    query = "SELECT h.MaHV,h.HoTen,h.DonVi,l.NgayLe,n.NgayHop FROM HOCVIEN h JOIN LEKETNAP l ON l.MaHV=h.MaHV LEFT JOIN NQCHINHTHUC n ON n.MaHV=h.MaHV"
+    for item in all_rows(cursor.execute(query)):
+        if user["MaNhom"] == "chiuy" and item["DonVi"] != user["PhamViDonVi"]:
+            continue
+        if item["NgayHop"]:
+            continue
+        from .workflow import add_months
+
+        end = add_months(date.fromisoformat(item["NgayLe"]), 12)
+        days = business_days(cursor, end, today)
+        remaining = 30 - days
+        if today >= end and remaining <= 10:
+            records.append(
+                {
+                    "MaHV": item["MaHV"],
+                    "HoTen": item["HoTen"],
+                    "DonVi": item["DonVi"],
+                    "Loai": "Chi bộ xét chính thức",
+                    "SoNgayCon": remaining,
+                    "MucDo": 3 if remaining < 0 else 2,
+                }
+            )
+    query = "SELECT h.MaHV,h.HoTen,h.DonVi,n.NgayHop,qd.NgayQD FROM HOCVIEN h JOIN NQCHINHTHUC n ON n.MaHV=h.MaHV LEFT JOIN QUYETDINH qd ON qd.MaHV=h.MaHV AND qd.Loai=N'Chính thức'"
+    for item in all_rows(cursor.execute(query)):
+        if user["MaNhom"] == "chiuy" and item["DonVi"] != user["PhamViDonVi"]:
+            continue
+        if item["NgayQD"]:
+            continue
+        days = business_days(cursor, date.fromisoformat(item["NgayHop"]), today)
+        remaining = 30 - days
+        if remaining <= 10:
+            records.append(
+                {
+                    "MaHV": item["MaHV"],
+                    "HoTen": item["HoTen"],
+                    "DonVi": item["DonVi"],
+                    "Loai": "Quyết định chính thức",
+                    "SoNgayCon": remaining,
+                    "MucDo": 3 if remaining < 0 else 2,
+                }
+            )
+    return sorted(records, key=lambda record: (record["SoNgayCon"], record["MaHV"]))
+
+
+@router.get("/api/alerts")
+def alerts(user: dict = Depends(session)):
+    role(user, "chiuy", "tochuc")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        records = alert_rows(cursor, user)
+        for record in records:
+            description = f"{record['Loai']} cần xử lý"
+            existing = cursor.execute(
+                "SELECT Id,MucDo FROM CANHBAO WHERE MaHV=? AND LoaiCB=? AND NoiDung=?",
+                record["MaHV"],
+                record["Loai"],
+                description,
+            ).fetchone()
+            if existing:
+                if existing[1] < record["MucDo"]:
+                    cursor.execute(
+                        "UPDATE CANHBAO SET MucDo=?,TrangThai=N'Mới' WHERE Id=?",
+                        record["MucDo"],
+                        existing[0],
+                    )
+                record["Id"] = existing[0]
+            else:
+                cursor.execute(
+                    "INSERT CANHBAO(MaHV,LoaiCB,NoiDung,MucDo) OUTPUT inserted.Id VALUES(?,?,?,?)",
+                    record["MaHV"],
+                    record["Loai"],
+                    description,
+                    record["MucDo"],
+                )
+                record["Id"] = cursor.fetchone()[0]
+        return records
+
+
+@router.patch("/api/alerts/{identity}/seen")
+def mark_alert_seen(identity: int, user: dict = Depends(csrf)):
+    role(user, "chiuy", "tochuc")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        if user["MaNhom"] == "chiuy":
+            cursor.execute(
+                "UPDATE c SET c.TrangThai=N'Đã xem' FROM CANHBAO c JOIN HOCVIEN h ON h.MaHV=c.MaHV WHERE c.Id=? AND h.DonVi=?",
+                identity,
+                user["PhamViDonVi"],
+            )
+        else:
+            cursor.execute(
+                "UPDATE CANHBAO SET TrangThai=N'Đã xem' WHERE Id=?", identity
+            )
+        if cursor.rowcount != 1:
+            fail("Không tìm thấy cảnh báo", 404)
+        audit(cursor, user, "SEEN", "CANHBAO", str(identity))
+    return {"ok": True}
+
+
+@router.get("/api/reports")
+def reports(user: dict = Depends(session)):
+    role(user, "tochuc")
+    with connect() as connection:
+        records = all_rows(
+            connection.cursor().execute(
+                "SELECT Id,TuNgay,DenNgay,DonVi,NoiDung,NguoiTao,NgayTao FROM BAOCAOPTD ORDER BY Id DESC"
+            )
+        )
+    for record in records:
+        record["ThongKe"] = json.loads(record.pop("NoiDung"))
+    return records
+
+
+def csv_response(filename: str, headers: list[str], records: list[list]) -> Response:
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(headers)
+    for record in records:
+        writer.writerow(
+            [
+                (
+                    "'" + item
+                    if isinstance(item, str) and item[:1] in ("=", "+", "-", "@")
+                    else item
+                )
+                for item in record
+            ]
+        )
+    return Response(
+        content="\ufeff" + output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/api/reports/{identity}/csv")
+def report_csv(identity: int, user: dict = Depends(session)):
+    role(user, "tochuc")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        record = one_row(
+            cursor.execute(
+                "SELECT TuNgay,DenNgay,DonVi,NoiDung FROM BAOCAOPTD WHERE Id=?",
+                identity,
+            )
+        )
+        if record:
+            audit(cursor, user, "EXPORT", "BAOCAOPTD", str(identity))
+    if not record:
+        fail("Không tìm thấy báo cáo", 404)
+    stats = json.loads(record["NoiDung"])
+    return csv_response(
+        f"bao-cao-{identity}.csv",
+        [
+            "Từ ngày",
+            "Đến ngày",
+            "Đơn vị",
+            "Chỉ tiêu",
+            "Trong nguồn",
+            "Bồi dưỡng",
+            "Nộp đơn",
+            "Kết nạp",
+            "Chính thức",
+        ],
+        [
+            [
+                record["TuNgay"],
+                record["DenNgay"],
+                record["DonVi"] or "Toàn Học viện",
+                stats["chi_tieu_ket_nap"],
+                stats["nguon"],
+                stats["boi_duong"],
+                stats["nop_don"],
+                stats["ket_nap"],
+                stats["chinh_thuc"],
+            ]
+        ],
+    )
+
+
+@router.get("/api/exports/admitted.csv")
+def admitted_export(user: dict = Depends(session)):
+    role(user, "tochuc")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        records = all_rows(
+            cursor.execute(
+                "SELECT h.MaHV,h.HoTen,h.DonVi,q.SoQD,q.NgayQD,l.NgayLe,d.MaDV FROM QUYETDINH q JOIN HOCVIEN h ON h.MaHV=q.MaHV LEFT JOIN LEKETNAP l ON l.MaHV=h.MaHV LEFT JOIN DANGVIEN d ON d.MaHV=h.MaHV WHERE q.Loai=N'Kết nạp' ORDER BY q.NgayQD,h.MaHV"
+            )
+        )
+        audit(cursor, user, "EXPORT", "QUYETDINH", "Kết nạp", f"{len(records)} dòng")
+    return csv_response(
+        "dang-vien-moi-ket-nap.csv",
+        [
+            "Mã học viên",
+            "Họ tên",
+            "Đơn vị",
+            "Số quyết định",
+            "Ngày quyết định",
+            "Ngày lễ",
+            "Mã đảng viên",
+        ],
+        [
+            [
+                r["MaHV"],
+                r["HoTen"],
+                r["DonVi"],
+                r["SoQD"],
+                r["NgayQD"],
+                r["NgayLe"],
+                r["MaDV"],
+            ]
+            for r in records
+        ],
+    )
+
+
+@router.get("/api/exports/pseudonymized.csv")
+def pseudonymized_export(user: dict = Depends(session)):
+    role(user, "tochuc")
+    secret = ensure_secret("HTTT_EXPORT_KEY").encode("utf-8")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        records = all_rows(
+            cursor.execute(
+                "SELECT h.MaHV,h.DonVi,CASE WHEN qc.Id IS NOT NULL THEN N'Chính thức' WHEN qk.Id IS NOT NULL THEN N'Kết nạp' WHEN s.MaHV IS NOT NULL THEN N'Trong nguồn' ELSE N'Chưa vào nguồn' END AS GiaiDoan FROM HOCVIEN h LEFT JOIN (SELECT DISTINCT c.MaHV FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId AND d.TrangThaiDuyet=3) s ON s.MaHV=h.MaHV LEFT JOIN QUYETDINH qk ON qk.MaHV=h.MaHV AND qk.Loai=N'Kết nạp' LEFT JOIN QUYETDINH qc ON qc.MaHV=h.MaHV AND qc.Loai=N'Chính thức' ORDER BY h.MaHV"
+            )
+        )
+        audit(
+            cursor, user, "EXPORT", "HOCVIEN", "PSEUDONYMIZED", f"{len(records)} dòng"
+        )
+    return csv_response(
+        "thong-ke-gia-danh.csv",
+        ["Mã giả danh", "Đơn vị", "Giai đoạn"],
+        [
+            [
+                hmac.new(secret, r["MaHV"].encode("utf-8"), hashlib.sha256).hexdigest()[
+                    :16
+                ],
+                r["DonVi"],
+                r["GiaiDoan"],
+            ]
+            for r in records
+        ],
+    )

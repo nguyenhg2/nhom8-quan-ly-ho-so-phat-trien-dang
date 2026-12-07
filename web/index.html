@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101d32">
+  <title>Hồ sơ phát triển Đảng · Nhóm 8</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <div id="login-view" class="login-view hidden">
+    <div class="login-art">
+      <div class="login-mark" aria-hidden="true"><span>✦</span></div>
+      <div class="login-art-content">
+        <p class="eyebrow light">HỌC VIỆN KỸ THUẬT QUÂN SỰ · NHÓM 8</p>
+        <h1>Quản lý hồ sơ<br><em>phát triển Đảng</em></h1>
+        <p>Theo dõi nguồn, thẩm tra, kết nạp và công nhận chính thức trên một quy trình thống nhất.</p>
+        <div class="login-feature"><span class="feature-icon">✓</span> Phân quyền theo đơn vị và nhiệm vụ</div>
+        <div class="login-feature"><span class="feature-icon">✓</span> Nhắc hạn, kiểm tra biểu quyết và lưu vết</div>
+        <div class="login-feature"><span class="feature-icon">✓</span> Bảo vệ thông tin lý lịch nhạy cảm</div>
+      </div>
+      <p class="login-foot">Bản triển khai nội bộ · Dữ liệu minh họa</p>
+    </div>
+    <main class="login-panel">
+      <div class="login-box">
+        <p class="eyebrow">CỔNG ĐIỀU HÀNH HỒ SƠ</p>
+        <h2>Đăng nhập hệ thống</h2>
+        <p class="muted">Sử dụng tài khoản được cấp theo vai trò của bạn.</p>
+        <form id="login-form" class="stacked-form">
+          <label>Tên đăng nhập<input name="username" autocomplete="username" required placeholder="Nhập tên đăng nhập"></label>
+          <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required placeholder="Nhập mật khẩu"></label>
+          <button class="button primary wide" type="submit">Đăng nhập</button>
+        </form>
+        <div id="login-error" class="form-error" role="alert"></div>
+        <div class="demo-note"><strong>Tài khoản dùng thử</strong><br>canbo1 · chiuy1 · tochuc1 · hocvien1 · admin<br>Mật khẩu: <code>Demo@12345</code></div>
+      </div>
+    </main>
+  </div>
+
+  <div id="app-view" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-symbol" aria-hidden="true">✦</div><div><strong>Hồ sơ PTĐ</strong><small>HỆ THỐNG NỘI BỘ</small></div></div>
+      <div class="side-label">ĐIỀU HÀNH</div>
+      <nav id="nav" aria-label="Điều hướng chính"></nav>
+      <div class="side-bottom"><div class="side-status"><span></span> Hệ thống sẵn sàng</div><div class="side-version">Nhóm 8 · 2026</div></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <button id="menu-toggle" class="icon-button menu-toggle" aria-label="Mở menu">☰</button>
+        <div class="breadcrumb"><span>HỆ THỐNG HỒ SƠ</span><span class="crumb-sep">/</span><strong id="page-crumb">Tổng quan</strong></div>
+        <div class="top-actions"><span class="today" id="today"></span><div class="avatar" id="avatar">N8</div><button id="account-button" class="account-button" type="button"><span id="user-name"></span><small id="user-role"></small></button></div>
+      </header>
+      <main id="content" class="content" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script src="/assets/core.js" defer></script>
+  <script src="/assets/pages.js" defer></script>
+  <script src="/assets/actions.js" defer></script>
+</body>
+</html>
