@@ -348,13 +348,16 @@ async function renderAlerts() {
     ) +
     `<div class="notice" style="margin-bottom:18px">Cảnh báo chỉ phục vụ đôn đốc. Quyết định và mốc kế hoạch do cấp có thẩm quyền xác nhận.</div>` +
     table(
-      ["Học viên", "Đơn vị", "Khâu", "Ngày làm việc còn lại", "Mức"],
+      ["Học viên", "Đơn vị", "Khâu", "Ngày làm việc còn lại", "Mức", "Xử lý"],
       rows.map((x) => [
         `<a href="#" data-case="${esc(x.MaHV)}" class="row-link">${esc(x.MaHV)} · ${esc(x.HoTen)}</a>`,
         esc(x.DonVi),
         esc(x.Loai),
         esc(x.SoNgayCon),
         pill(x.MucDo === 3 ? "Quá hạn" : "Sắp đến hạn"),
+        x.TrangThai === "Mới"
+          ? button("Xác nhận đã xem", `alert-seen:${x.Id}`)
+          : pill("Đã xem"),
       ]),
     );
 }

@@ -78,6 +78,8 @@ def run():
         branch.locator('[data-action="edit-member:DV001"]').click()
         assert branch.locator("#modal-form [name=HoTen]").input_value()
         branch.get_by_role("button", name="Hủy").click()
+        branch.locator(".nav-link[data-page=alerts]").click()
+        branch.get_by_role("heading", name="Cảnh báo thời hạn").wait_for()
         organizer = browser.new_page(viewport={"width": 1440, "height": 900})
         organizer.on("pageerror", lambda error: errors.append(str(error)))
         organizer.goto(BASE, wait_until="networkidle")

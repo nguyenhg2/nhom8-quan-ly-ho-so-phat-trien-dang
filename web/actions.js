@@ -173,6 +173,13 @@ async function handleExtendedAction(action) {
     await syncOffline();
     return true;
   }
+  if (name === "alert-seen") {
+    await api(`/api/alerts/${encodeURIComponent(arg)}/seen`, {
+      method: "PATCH",
+    });
+    await renderPage();
+    return true;
+  }
   if (name === "review-conflict") {
     modal(
       "Xác nhận đã xem xét xung đột",

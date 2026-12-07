@@ -313,7 +313,7 @@ def alerts(user: dict = Depends(session)):
         for record in records:
             description = f"{record['Loai']} cần xử lý"
             existing = cursor.execute(
-                "SELECT Id,MucDo FROM CANHBAO WHERE MaHV=? AND LoaiCB=? AND NoiDung=?",
+                "SELECT Id,MucDo,TrangThai FROM CANHBAO WHERE MaHV=? AND LoaiCB=? AND NoiDung=?",
                 record["MaHV"],
                 record["Loai"],
                 description,
@@ -321,11 +321,14 @@ def alerts(user: dict = Depends(session)):
             if existing:
                 if existing[1] < record["MucDo"]:
                     cursor.execute(
-                        "UPDATE CANHBAO SET MucDo=?,TrangThai=N'Mới' WHERE Id=?",
+                        "UPDATE CANHBAO SET MucDo=?,TrangThai=N'Mới',MaNDXuLy=NULL WHERE Id=?",
                         record["MucDo"],
                         existing[0],
                     )
                 record["Id"] = existing[0]
+                record["TrangThai"] = (
+                    "Mới" if existing[1] < record["MucDo"] else existing[2]
+                )
             else:
                 cursor.execute(
                     "INSERT CANHBAO(MaHV,LoaiCB,NoiDung,MucDo) OUTPUT inserted.Id VALUES(?,?,?,?)",
@@ -335,6 +338,7 @@ def alerts(user: dict = Depends(session)):
                     record["MucDo"],
                 )
                 record["Id"] = cursor.fetchone()[0]
+                record["TrangThai"] = "Mới"
         return records
 
 
@@ -345,13 +349,16 @@ def mark_alert_seen(identity: int, user: dict = Depends(csrf)):
         cursor = connection.cursor()
         if user["MaNhom"] == "chiuy":
             cursor.execute(
-                "UPDATE c SET c.TrangThai=N'Đã xem' FROM CANHBAO c JOIN HOCVIEN h ON h.MaHV=c.MaHV WHERE c.Id=? AND h.DonVi=?",
+                "UPDATE c SET c.TrangThai=N'Đã xem',c.MaNDXuLy=? FROM CANHBAO c JOIN HOCVIEN h ON h.MaHV=c.MaHV WHERE c.Id=? AND h.DonVi=? AND c.TrangThai=N'Mới'",
+                user["Id"],
                 identity,
                 user["PhamViDonVi"],
             )
         else:
             cursor.execute(
-                "UPDATE CANHBAO SET TrangThai=N'Đã xem' WHERE Id=?", identity
+                "UPDATE CANHBAO SET TrangThai=N'Đã xem',MaNDXuLy=? WHERE Id=? AND TrangThai=N'Mới'",
+                user["Id"],
+                identity,
             )
         if cursor.rowcount != 1:
             fail("Không tìm thấy cảnh báo", 404)

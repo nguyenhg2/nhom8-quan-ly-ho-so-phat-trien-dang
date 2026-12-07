@@ -692,6 +692,23 @@ def test_complete_case_and_controls(clients):
     )
     overdue = ok(tochuc.get("/api/alerts"))
     assert any(item["MaHV"] == target and item["MucDo"] == 3 for item in overdue)
+    warning = next(item for item in overdue if item["MaHV"] == target)
+    assert warning["TrangThai"] == "Mới"
+    ok(patch(tochuc, f"/api/alerts/{warning['Id']}/seen"))
+    assert (
+        next(
+            item
+            for item in ok(tochuc.get("/api/alerts"))
+            if item["Id"] == warning["Id"]
+        )["TrangThai"]
+        == "Đã xem"
+    )
+    with connect() as connection:
+        assert (
+            connection.cursor()
+            .execute("SELECT MaNDXuLy FROM CANHBAO WHERE Id=?", warning["Id"])
+            .fetchval()
+        )
     decision = ok(
         post(
             tochuc,
@@ -1073,7 +1090,9 @@ def test_migrations_only_run_once(clients):
             .execute("SELECT COUNT(*) FROM SCHEMA_MIGRATIONS")
             .fetchval()
         )
-    assert count == 6
+    assert count == len(
+        list((Path(__file__).resolve().parents[1] / "db" / "migrations").glob("*.sql"))
+    )
     init_db()
     with connect() as connection:
         cursor = connection.cursor()
