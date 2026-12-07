@@ -276,8 +276,48 @@ def test_complete_case_and_controls(clients):
         ).status_code
         == 409
     )
+    first_edit = {
+        "id": str(uuid.uuid4()),
+        "code": "source-update",
+        "data": {"DsNguonId": draft, "MaHVList": target, "PhienBan": draft_version},
+    }
+    ok(post(canbo, "/api/offline-sync", first_edit))
+    assert ok(post(canbo, "/api/offline-sync", first_edit))["duplicate"] is True
+    assert (
+        post(canbo, "/api/offline-sync", {**first_edit, "code": "1.4"}).status_code
+        == 409
+    )
+    second_edit = {**first_edit, "id": str(uuid.uuid4())}
+    assert post(canbo, "/api/offline-sync", second_edit).status_code == 409
+    assert any(
+        row["ClientId"] == second_edit["id"] and row["TrangThai"] == "Xung đột"
+        for row in ok(canbo.get("/api/offline-sync"))
+    )
+    with connect() as connection:
+        rows = (
+            connection.cursor()
+            .execute(
+                "SELECT ClientId,PhienBanGoc FROM HANGDOIDONGBO WHERE ClientId IN (?,?)",
+                first_edit["id"],
+                second_edit["id"],
+            )
+            .fetchall()
+        )
+        assert len(rows) == 2
+        assert all(
+            bytes(row.PhienBanGoc) == bytes.fromhex(draft_version) for row in rows
+        )
+    draft_version = next(
+        x for x in ok(canbo.get("/api/source-lists")) if x["Id"] == draft
+    )["PhienBan"]
     ok(delete(canbo, f"/api/source-lists/{draft}", {"PhienBan": draft_version}))
     assert all(x["Id"] != draft for x in ok(canbo.get("/api/source-lists")))
+    approved_edit = {
+        "id": str(uuid.uuid4()),
+        "code": "source-update",
+        "data": {"DsNguonId": source, "MaHVList": target, "PhienBan": new_version},
+    }
+    assert post(canbo, "/api/offline-sync", approved_edit).status_code == 409
     assert (
         patch(
             canbo,

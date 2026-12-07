@@ -301,6 +301,11 @@ def source_lists(user: dict = Depends(session)):
 
 @router.patch("/api/source-lists/{identity}")
 def edit_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
+    with transaction() as connection:
+        return update_source_list(connection.cursor(), identity, data, user)
+
+
+def update_source_list(cursor, identity: int, data: dict, user: dict):
     role(user, "canbo")
     codes = [
         code.strip()
@@ -309,40 +314,38 @@ def edit_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
     ]
     if not codes or len(set(codes)) != len(codes):
         fail("Danh sách cần mã học viên không trùng")
-    try:
-        version = bytes.fromhex(data["PhienBan"])
-    except (KeyError, TypeError, ValueError):
+    version_hex = data.get("PhienBan")
+    if not isinstance(version_hex, str) or not re.fullmatch(
+        r"[0-9a-f]{16}", version_hex
+    ):
         fail("Thiếu phiên bản danh sách")
-    with transaction() as connection:
-        cursor = connection.cursor()
-        current = one_row(
-            cursor.execute(
-                "SELECT DonVi,NamHoc,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK) WHERE Id=?",
-                identity,
-            )
-        )
-        if not current or current["DonVi"] != user["PhamViDonVi"]:
-            fail("Không tìm thấy danh sách trong đơn vị", 404)
-        if current["TrangThaiDuyet"] == 3:
-            fail("Danh sách đã duyệt không thể sửa")
-        if current["PhienBan"] != version.hex():
-            fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
-        validate_source_candidates(cursor, codes, current["NamHoc"], user)
-        cursor.execute("DELETE CT_DSNGUON WHERE DsNguonId=?", identity)
-        cursor.executemany(
-            "INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(?,?)",
-            [(identity, code) for code in codes],
-        )
+    version = bytes.fromhex(version_hex)
+    current = one_row(
         cursor.execute(
-            "UPDATE DSNGUON SET TrangThaiDuyet=0,YKien=NULL,NgayDuyet=NULL WHERE Id=? AND PhienBan=?",
+            "SELECT DonVi,NamHoc,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK) WHERE Id=?",
             identity,
-            version,
         )
-        if cursor.rowcount != 1:
-            fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
-        audit(
-            cursor, user, "UPDATE", "DSNGUON", str(identity), f"{len(codes)} học viên"
-        )
+    )
+    if not current or current["DonVi"] != user["PhamViDonVi"]:
+        fail("Không tìm thấy danh sách trong đơn vị", 404)
+    if current["TrangThaiDuyet"] == 3:
+        fail("Danh sách đã duyệt không thể sửa")
+    if current["PhienBan"] != version_hex:
+        fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
+    validate_source_candidates(cursor, codes, current["NamHoc"], user)
+    cursor.execute("DELETE CT_DSNGUON WHERE DsNguonId=?", identity)
+    cursor.executemany(
+        "INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(?,?)",
+        [(identity, code) for code in codes],
+    )
+    cursor.execute(
+        "UPDATE DSNGUON SET TrangThaiDuyet=0,YKien=NULL,NgayDuyet=NULL WHERE Id=? AND PhienBan=?",
+        identity,
+        version,
+    )
+    if cursor.rowcount != 1:
+        fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
+    audit(cursor, user, "UPDATE", "DSNGUON", str(identity), f"{len(codes)} học viên")
     return {"ok": True, "count": len(codes)}
 
 
@@ -437,12 +440,26 @@ OFFLINE_STEPS = {
 def offline_sync(packet: dict, user: dict = Depends(csrf)):
     code, client_id, data = packet.get("code"), packet.get("id"), packet.get("data")
     if (
-        code not in OFFLINE_STEPS
+        not isinstance(code, str)
+        or code not in OFFLINE_STEPS | {"source-update"}
         or not isinstance(client_id, str)
         or not re.fullmatch(r"[0-9a-f-]{36}", client_id)
         or not isinstance(data, dict)
     ):
         fail("Gói đồng bộ không hợp lệ")
+    version = None
+    if code == "source-update":
+        source_id = data.get("DsNguonId")
+        version_hex = data.get("PhienBan")
+        if (
+            not isinstance(source_id, int)
+            or isinstance(source_id, bool)
+            or source_id <= 0
+            or not isinstance(version_hex, str)
+            or not re.fullmatch(r"[0-9a-f]{16}", version_hex)
+        ):
+            fail("Gói đồng bộ không hợp lệ")
+        version = bytes.fromhex(version_hex)
     payload_hash = hashlib.sha256(
         json.dumps(data, ensure_ascii=False, sort_keys=True).encode("utf-8")
     ).hexdigest()
@@ -451,13 +468,14 @@ def offline_sync(packet: dict, user: dict = Depends(csrf)):
             cursor = connection.cursor()
             existing = one_row(
                 cursor.execute(
-                    "SELECT NguoiDungId,TrangThai,DuLieu,Loi FROM HANGDOIDONGBO WHERE ClientId=?",
+                    "SELECT NguoiDungId,LoaiTacVu,TrangThai,DuLieu,Loi FROM HANGDOIDONGBO WHERE ClientId=?",
                     client_id,
                 )
             )
             if existing:
                 if (
                     existing["NguoiDungId"] != user["Id"]
+                    or existing["LoaiTacVu"] != code
                     or existing["DuLieu"] != payload_hash
                 ):
                     fail("Mã thao tác đã được dùng cho nội dung khác", 409)
@@ -465,13 +483,18 @@ def offline_sync(packet: dict, user: dict = Depends(csrf)):
                     return {"ok": True, "duplicate": True}
                 fail(existing["Loi"] or "Thao tác đang xung đột", 409)
             cursor.execute(
-                "INSERT HANGDOIDONGBO(NguoiDungId,LoaiTacVu,DuLieu,TrangThai,ClientId) VALUES(?,?,?,N'Đang xử lý',?)",
+                "INSERT HANGDOIDONGBO(NguoiDungId,LoaiTacVu,DuLieu,PhienBanGoc,TrangThai,ClientId) VALUES(?,?,?,?,N'Đang xử lý',?)",
                 user["Id"],
                 code,
                 payload_hash,
+                version,
                 client_id,
             )
-            result = perform(cursor, code, data, user)
+            result = (
+                update_source_list(cursor, data["DsNguonId"], data, user)
+                if code == "source-update"
+                else perform(cursor, code, data, user)
+            )
             cursor.execute(
                 "UPDATE HANGDOIDONGBO SET TrangThai=N'Đã áp dụng' WHERE ClientId=?",
                 client_id,
@@ -486,10 +509,11 @@ def offline_sync(packet: dict, user: dict = Depends(csrf)):
                 "SELECT 1 FROM HANGDOIDONGBO WHERE ClientId=?", client_id
             ).fetchone():
                 cursor.execute(
-                    "INSERT HANGDOIDONGBO(NguoiDungId,LoaiTacVu,DuLieu,TrangThai,ClientId,Loi) VALUES(?,?,?,N'Xung đột',?,?)",
+                    "INSERT HANGDOIDONGBO(NguoiDungId,LoaiTacVu,DuLieu,PhienBanGoc,TrangThai,ClientId,Loi) VALUES(?,?,?,?,N'Xung đột',?,?)",
                     user["Id"],
                     code,
                     payload_hash,
+                    version,
                     client_id,
                     str(error.detail)[:500],
                 )

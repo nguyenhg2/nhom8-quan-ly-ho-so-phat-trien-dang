@@ -122,13 +122,19 @@ async function handleExtendedAction(action) {
       ],
       "Lưu điều chỉnh",
       async (values) => {
-        await api(`/api/source-lists/${source.Id}`, {
-          method: "PATCH",
-          body: JSON.stringify({
-            MaHVList: values.MaHVList,
-            PhienBan: source.PhienBan,
-          }),
-        });
+        const data = { MaHVList: values.MaHVList, PhienBan: source.PhienBan };
+        try {
+          return await api(`/api/source-lists/${source.Id}`, {
+            method: "PATCH",
+            body: JSON.stringify(data),
+          });
+        } catch (error) {
+          if (!navigator.onLine || error instanceof TypeError) {
+            await queueAction("source-update", { DsNguonId: source.Id, ...data });
+            return { queued: true };
+          }
+          throw error;
+        }
       },
     );
     return true;
