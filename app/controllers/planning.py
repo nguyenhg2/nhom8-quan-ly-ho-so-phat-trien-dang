@@ -10,7 +10,7 @@ from datetime import date
 from fastapi import Depends, Response
 from ..config import ensure_secret
 from ..repositories.database import all_rows, connect, one_row, transaction
-from ..services.workflow import audit, business_days, fail
+from ..services.workflow import add_months, audit, business_days, fail
 from fastapi import APIRouter
 from .auth import csrf, role, session
 
@@ -255,8 +255,6 @@ def alert_rows(cursor, user: dict) -> list[dict]:
             continue
         if item["NgayHop"]:
             continue
-        from ..services.workflow import add_months
-
         end = add_months(date.fromisoformat(item["NgayLe"]), 12)
         days = business_days(cursor, end, today)
         remaining = 30 - days

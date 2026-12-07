@@ -238,43 +238,6 @@ async function renderMembers() {
     );
 }
 
-async function renderSourcesOld() {
-  const rows = await api("/api/source-lists");
-  $("#content").innerHTML =
-    heading(
-      "Danh sách nguồn",
-      "Lập danh sách theo tiêu chí đã duyệt, chi bộ xem xét và thông qua.",
-      state.user.MaNhom === "canbo"
-        ? button("Đề xuất danh sách", "step:1.2", "primary")
-        : "",
-    ) +
-    `<div class="filter-bar">${state.user.MaNhom === "canbo" ? button("Gợi ý học viên đủ điều kiện", "candidates") : ""}</div>` +
-    table(
-      [
-        "Mã DS",
-        "Tên đợt",
-        "Đơn vị",
-        "Năm học",
-        "Ngày lập",
-        "Học viên",
-        "Trạng thái",
-        "",
-      ],
-      rows.map((x) => [
-        esc(x.Id),
-        esc(x.TenDot),
-        esc(x.DonVi),
-        esc(x.NamHoc),
-        dateText(x.NgayLap),
-        esc(x.SoHocVien),
-        pill(statusName[x.TrangThaiDuyet] || "Chờ xét"),
-        state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
-          ? `<button class="button small" data-action="approve-source:${x.Id}">Xét duyệt</button>`
-          : "",
-      ]),
-    );
-}
-
 async function renderWorkflow() {
   if (!state.meta) state.meta = await api("/api/meta");
   const steps = state.meta.steps;

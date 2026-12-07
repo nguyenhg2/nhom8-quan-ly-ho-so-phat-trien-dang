@@ -147,12 +147,26 @@ def insert_resolution(cursor, table: str, student: str, data: dict, actor: str):
         cursor,
         table,
         [
-            "MaHV", "SoNQ", "NgayHop", "TongSo", "CoMat", "TanThanh",
-            "TrangThaiDuyet", "TepDinhKem", "NguoiTao",
+            "MaHV",
+            "SoNQ",
+            "NgayHop",
+            "TongSo",
+            "CoMat",
+            "TanThanh",
+            "TrangThaiDuyet",
+            "TepDinhKem",
+            "NguoiTao",
         ],
         [
-            student, value(data, "SoNQ"), as_date(data, "NgayHop"),
-            total, present, yes, 3, attachment(data, student, True), actor,
+            student,
+            value(data, "SoNQ"),
+            as_date(data, "NgayHop"),
+            total,
+            present,
+            yes,
+            3,
+            attachment(data, student, True),
+            actor,
         ],
     )
 
@@ -260,9 +274,11 @@ def verify_audit(cursor) -> dict:
         identity, actor, action, object_type, object_id, note, when, prev, digest = (
             record
         )
-        if prev != before or audit_hash(
-            before, actor, action, object_type, object_id, note, when
-        ) != digest:
+        if (
+            prev != before
+            or audit_hash(before, actor, action, object_type, object_id, note, when)
+            != digest
+        ):
             return {"valid": False, "first_bad_id": identity, "checked": len(records)}
         before = digest
     return {"valid": True, "checked": len(records)}
