@@ -404,6 +404,29 @@ def test_complete_case_and_controls(clients):
     )
     ok(
         post(
+            admin,
+            "/api/users",
+            {
+                "TenDangNhap": "hocvien7",
+                "MatKhau": "TestPass12345!",
+                "MaNhom": "hocvien",
+                "MaHV": target,
+            },
+        )
+    )
+    with TestClient(app) as own_client:
+        ok(
+            own_client.post(
+                "/api/login",
+                json={"username": "hocvien7", "password": "TestPass12345!"},
+            )
+        )
+        own_case = ok(own_client.get(f"/api/cases/{target}"))
+        assert own_case["steps"]["LYLICH"][0]["KetLuanThamTra"] is None
+        assert own_case["steps"]["PHIEUXACMINH"] == []
+        assert own_case["biodata"]["NoiO"] == "••••••"
+    ok(
+        post(
             chiuy,
             "/api/actions/2.3",
             {
@@ -426,6 +449,18 @@ def test_complete_case_and_controls(clients):
     assert post(chiuy, "/api/actions/2.4", vote).status_code == 400
     vote["TanThanh"] = 4
     ok(post(chiuy, "/api/actions/2.4", vote))
+    limited = ok(canbo.get(f"/api/cases/{target}"))
+    assert limited["steps"]["GIAYCNBD"]
+    assert all(
+        not records
+        for table, records in limited["steps"].items()
+        if table != "GIAYCNBD"
+    )
+    assert limited["biodata"] is None and limited["decisions"] == []
+    assert canbo.get(f"/api/files/{vote['TepDinhKem']}").status_code == 404
+    assert chiuy.get(f"/api/files/{vote['TepDinhKem']}").status_code == 200
+    orphan = upload(chiuy)
+    assert chiuy.get(f"/api/files/{orphan}").status_code == 404
     with connect() as connection:
         with pytest.raises(Exception):
             connection.cursor().execute(
@@ -739,20 +774,26 @@ def test_complete_case_and_controls(clients):
         )["TenDot"]
         == "Đợt đã đính chính"
     )
+    resolution_request = {
+        "MaHV": target,
+        "BangDuLieu": "NQKETNAP",
+        "KhoaBanGhi": target,
+        "TruongDuLieu": "SoNQ",
+        "NoiDungDeNghi": "CB-01-DC",
+        "LyDo": "Sửa số văn bản",
+    }
+    assert post(canbo, "/api/corrections", resolution_request).status_code == 403
     resolution_correction = ok(
         post(
-            canbo,
+            tochuc,
             "/api/corrections",
-            {
-                "MaHV": target,
-                "BangDuLieu": "NQKETNAP",
-                "KhoaBanGhi": target,
-                "TruongDuLieu": "SoNQ",
-                "NoiDungDeNghi": "CB-01-DC",
-                "LyDo": "Sửa số văn bản",
-            },
+            resolution_request,
         )
     )["id"]
+    assert all(
+        item["Id"] != resolution_correction
+        for item in ok(canbo.get("/api/corrections"))
+    )
     ok(
         patch(
             chiuy,

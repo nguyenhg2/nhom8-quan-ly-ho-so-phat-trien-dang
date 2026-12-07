@@ -155,7 +155,10 @@ def corrections(user: dict = Depends(session)):
     if user["MaNhom"] == "hocvien":
         query += " WHERE r.MaHV=?"
         params.append(user["MaHV"])
-    elif user["MaNhom"] in ("canbo", "chiuy"):
+    elif user["MaNhom"] == "canbo":
+        query += " WHERE h.DonVi=? AND r.BangDuLieu IN (N'HOCVIEN',N'DSNGUON')"
+        params.append(user["PhamViDonVi"])
+    elif user["MaNhom"] == "chiuy":
         query += " WHERE h.DonVi=?"
         params.append(user["PhamViDonVi"])
     elif user["MaNhom"] != "tochuc":

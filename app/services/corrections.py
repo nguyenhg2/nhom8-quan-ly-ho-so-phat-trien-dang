@@ -132,6 +132,8 @@ def submit(cursor, data: dict, user: dict) -> dict:
     reason = value(data, "LyDo")
     if table not in TABLES or field not in TABLES[table]["fields"]:
         fail("Bảng hoặc trường điều chỉnh không được phép")
+    if user["MaNhom"] == "canbo" and table not in ("HOCVIEN", "DSNGUON"):
+        fail("Không có quyền điều chỉnh bảng này", 403)
     if len(reason) > 1000 or len(key) > 30:
         fail("Lý do hoặc mã bản ghi quá dài")
     kind, maximum = TABLES[table]["fields"][field]

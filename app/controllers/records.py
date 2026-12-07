@@ -467,6 +467,13 @@ CASE_FIELDS = {
     "NQCHINHTHUC": RESOLUTION_FIELDS,
     "NQDANGUYCT": RESOLUTION_FIELDS,
 }
+CASE_READ = {
+    "canbo": {"GIAYCNBD"},
+    "chiuy": set(CASE_FIELDS) - {"THAMDINH"},
+    "tochuc": set(CASE_FIELDS),
+    "hocvien": set(CASE_FIELDS) - {"PHIEUXACMINH", "THAMDINH"},
+}
+FILE_TABLES = {table for table, fields in CASE_FIELDS.items() if "TepDinhKem" in fields}
 
 
 @router.get("/api/cases")
@@ -498,19 +505,29 @@ def case_detail(code: str, user: dict = Depends(session)):
         )
         steps = {}
         for table, fields in CASE_FIELDS.items():
-            records = all_rows(
+            records = (
+                all_rows(
+                    cursor.execute(
+                        f"SELECT Id,{fields} FROM {table} WHERE MaHV=? ORDER BY Id DESC",
+                        code,
+                    )
+                )
+                if table in CASE_READ[user["MaNhom"]]
+                else []
+            )
+            if user["MaNhom"] == "hocvien" and table == "LYLICH":
+                for record in records:
+                    record["KetLuanThamTra"] = None
+            steps[table] = records
+        decisions = (
+            all_rows(
                 cursor.execute(
-                    f"SELECT Id,{fields} FROM {table} WHERE MaHV=? ORDER BY Id DESC",
+                    "SELECT Loai,SoQD,NgayQD,TepDinhKem FROM QUYETDINH WHERE MaHV=?",
                     code,
                 )
             )
-            if user["MaNhom"] == "hocvien" and table in ("PHIEUXACMINH", "THAMDINH"):
-                records = []
-            steps[table] = records
-        decisions = all_rows(
-            cursor.execute(
-                "SELECT Loai,SoQD,NgayQD,TepDinhKem FROM QUYETDINH WHERE MaHV=?", code
-            )
+            if user["MaNhom"] != "canbo"
+            else []
         )
         verification_details = (
             all_rows(
@@ -539,6 +556,12 @@ def case_detail(code: str, user: dict = Depends(session)):
                 code,
             )
         )
+        if user["MaNhom"] == "canbo":
+            amendments = [
+                item
+                for item in amendments
+                if item["BangDuLieu"] in ("HOCVIEN", "DSNGUON")
+            ]
         results = all_rows(
             cursor.execute(
                 "SELECT NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen FROM KETQUAHTRL WHERE MaHV=? ORDER BY NamHoc DESC,HocKy DESC",
@@ -625,7 +648,20 @@ def download_file(name: str, user: dict = Depends(session)):
         fail("Tên tệp không hợp lệ", 404)
     student = name.split("_", 1)[0]
     with connect() as connection:
-        student_row(connection.cursor(), student, user)
+        cursor = connection.cursor()
+        student_row(cursor, student, user)
+        tables = FILE_TABLES & CASE_READ[user["MaNhom"]]
+        if user["MaNhom"] != "canbo":
+            tables = tables | {"QUYETDINH"}
+        if not any(
+            cursor.execute(
+                f"SELECT 1 FROM {table} WHERE MaHV=? AND TepDinhKem=?",
+                student,
+                name,
+            ).fetchone()
+            for table in tables
+        ):
+            fail("Không tìm thấy tệp", 404)
     path = ROOT / "data" / "uploads" / name
     if not path.is_file():
         fail("Không tìm thấy tệp", 404)
