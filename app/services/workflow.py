@@ -499,12 +499,15 @@ def perform_student(
             value(data, "NamHoc"),
             semester,
         )
+        academic = value(data, "XepLoaiHT")
+        training = value(data, "XepLoaiRL")
+        discipline_until = as_date(data, "KyLuatDen", False)
         values = (
             score,
-            value(data, "XepLoaiHT"),
-            value(data, "XepLoaiRL"),
+            academic,
+            training,
             command_score,
-            as_date(data, "KyLuatDen", False),
+            discipline_until,
         )
         discipline_text = value(data, "HinhThucKyLuat", False)
         if discipline_text is not None and (
@@ -514,11 +517,20 @@ def perform_student(
         cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
         try:
             if existing:
+                updates = ["DiemTB=?", "XepLoaiHT=?", "XepLoaiRL=?"]
+                params = [score, academic, training]
+                if command_score is not None:
+                    updates.append("DiemChiHuy=?")
+                    params.append(command_score)
+                if discipline_until is not None:
+                    updates.append("KyLuatDen=?")
+                    params.append(discipline_until)
+                if discipline_text is not None:
+                    updates.append(f"HinhThucKyLuat={ENCRYPT}")
+                    params.extend((discipline_text, student))
                 cursor.execute(
-                    f"UPDATE KETQUAHTRL SET DiemTB=?, XepLoaiHT=?, XepLoaiRL=?, DiemChiHuy=?, KyLuatDen=?,HinhThucKyLuat={ENCRYPT} WHERE Id=?",
-                    *values,
-                    discipline_text,
-                    student,
+                    f"UPDATE KETQUAHTRL SET {','.join(updates)} WHERE Id=?",
+                    *params,
                     existing["Id"],
                 )
             else:

@@ -293,6 +293,8 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                     if item.get("KyLuatDen")
                     else None
                 )
+                has_due = "KyLuatDen" in item
+                has_discipline = "HinhThucKyLuat" in item
                 discipline_text = str(item.get("HinhThucKyLuat") or "").strip() or None
                 key = (student, year, semester)
                 if (
@@ -312,12 +314,9 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                 )
                 if not person or person["DonVi"] != user["PhamViDonVi"]:
                     raise ValueError
-                if (
-                    discipline_text
-                    and cursor.execute(
-                        "SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", student
-                    ).fetchone()
-                ):
+                if (discipline_text or discipline) and cursor.execute(
+                    "SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", student
+                ).fetchone():
                     raise ValueError
                 prepared.append(
                     (
@@ -329,6 +328,8 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                         training,
                         discipline,
                         discipline_text,
+                        has_due,
+                        has_discipline,
                     )
                 )
                 seen.add(key)
@@ -353,6 +354,8 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                 training,
                 discipline,
                 discipline_text,
+                has_due,
+                has_discipline,
             ) in prepared:
                 existing = cursor.execute(
                     "SELECT Id FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=? AND HocKy=?",
@@ -361,14 +364,17 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                     semester,
                 ).fetchone()
                 if existing:
+                    updates = ["DiemTB=?", "XepLoaiHT=?", "XepLoaiRL=?"]
+                    params = [score, academic, training]
+                    if has_due:
+                        updates.append("KyLuatDen=?")
+                        params.append(discipline)
+                    if has_discipline:
+                        updates.append(f"HinhThucKyLuat={ENCRYPT}")
+                        params.extend((discipline_text, student))
                     cursor.execute(
-                        f"UPDATE KETQUAHTRL SET DiemTB=?,XepLoaiHT=?,XepLoaiRL=?,KyLuatDen=?,HinhThucKyLuat={ENCRYPT} WHERE Id=?",
-                        score,
-                        academic,
-                        training,
-                        discipline,
-                        discipline_text,
-                        student,
+                        f"UPDATE KETQUAHTRL SET {','.join(updates)} WHERE Id=?",
+                        *params,
                         existing[0],
                     )
                 else:

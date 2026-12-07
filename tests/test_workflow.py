@@ -199,6 +199,63 @@ def test_complete_case_and_controls(clients):
         )
         assert isinstance(encrypted_discipline, bytes)
         assert "Khiển trách thử".encode("utf-16le") not in encrypted_discipline
+    ok(
+        post(
+            canbo,
+            "/api/actions/1.1",
+            {
+                "MaHV": target,
+                "NamHoc": "2024-2025",
+                "HocKy": "1",
+                "DiemTB": "8.4",
+                "XepLoaiHT": "Giỏi",
+                "XepLoaiRL": "Tốt",
+            },
+        )
+    )
+    with connect() as connection:
+        saved = (
+            connection.cursor()
+            .execute(
+                "SELECT DiemChiHuy,HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=N'2024-2025'",
+                target,
+            )
+            .fetchone()
+        )
+    assert saved[0] == 8.0 and saved[1] == encrypted_discipline
+    row = {
+        "MaHV": "HV000010",
+        "NamHoc": "2024-2025",
+        "HocKy": 1,
+        "DiemTB": 8.1,
+        "XepLoaiHT": "Giỏi",
+        "XepLoaiRL": "Tốt",
+    }
+    assert ok(post(canbo, "/api/results/bulk", {"rows": [row]}))["saved"] == 1
+    with connect() as connection:
+        assert (
+            connection.cursor()
+            .execute(
+                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=N'HV000010' AND NamHoc=N'2024-2025'"
+            )
+            .fetchval()
+            == bulk_cipher
+        )
+    assert (
+        ok(post(canbo, "/api/results/bulk", {"rows": [{**row, "HinhThucKyLuat": ""}]}))[
+            "saved"
+        ]
+        == 1
+    )
+    with connect() as connection:
+        assert (
+            connection.cursor()
+            .execute(
+                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=N'HV000010' AND NamHoc=N'2024-2025'"
+            )
+            .fetchval()
+            is None
+        )
     assert any(
         item.get("HinhThucKyLuat") == "Khiển trách thử"
         for item in ok(tochuc.get(f"/api/cases/{target}"))["results"]
@@ -1527,6 +1584,26 @@ def test_non_admission_retention(clients):
         ).status_code
         == 409
     )
+    denied = ok(
+        post(
+            canbo,
+            "/api/results/bulk",
+            {
+                "rows": [
+                    {
+                        "MaHV": code,
+                        "NamHoc": "2023-2024",
+                        "HocKy": 1,
+                        "DiemTB": 8,
+                        "XepLoaiHT": "Giỏi",
+                        "XepLoaiRL": "Tốt",
+                        "KyLuatDen": "2027-01-01",
+                    }
+                ]
+            },
+        )
+    )
+    assert denied["saved"] == 0 and len(denied["errors"]) == 1
     admitted = "HVRET002"
     ok(post(canbo, "/api/students", {"MaHV": admitted, "HoTen": "Đã kết nạp"}))
     with connect() as connection:

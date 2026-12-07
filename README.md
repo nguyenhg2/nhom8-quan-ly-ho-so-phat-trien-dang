@@ -43,6 +43,8 @@ Mật khẩu mẫu chung: `Demo@12345`. Đổi ngay sau khi đăng nhập. Các 
 - Cán bộ tổ chức ghi nhận hồ sơ không kết nạp kèm ngày kết thúc và lý do. Tác vụ `retention` xóa trường lý lịch, xác minh và kỷ luật nhạy cảm sau 24 tháng; ghi nhật ký, bỏ qua hồ sơ đã kết nạp và không xóa lặp.
 - SQL Server có view `V_TIENTRINH_HOSO`, `V_LECH_KEHOACH` và `V_TONGHOP_NGUON` để các màn hình dùng chung cách tính tiến trình, độ lệch kế hoạch và chỉ số nguồn. `SCHEMA_MIGRATIONS` ghi từng bản nâng cấp đã áp dụng; bản cũ không bị chạy lại mỗi lần khởi động.
 
+Khi nhập kết quả học tập CSV, cột `KyLuatDen` hoặc `HinhThucKyLuat` không có trong tệp sẽ giữ nguyên giá trị cũ; cột có nhưng để trống sẽ xóa giá trị đó. Form cập nhật một học viên giữ nguyên các trường tùy chọn nếu bỏ trống.
+
 Điều chỉnh trực tiếp chỉ hỗ trợ một số trường đã kiểm soát của `HOCVIEN`, `DSNGUON` và bốn bảng nghị quyết; các trường khác cần quy trình bổ sung riêng. Các mục chưa tự động hóa hoàn toàn trong bản triển khai này: đăng ký lịch tác vụ trên Windows, biểu mẫu in chuyên biệt cho từng loại hồ sơ và thao tác sửa/xóa đối với mọi bảng nghiệp vụ. Không nên xem bản demo là hệ thống vận hành chính thức với dữ liệu thật cho đến khi hoàn thiện các mục đó và đánh giá bảo mật triển khai.
 
 ## Bảo trì
