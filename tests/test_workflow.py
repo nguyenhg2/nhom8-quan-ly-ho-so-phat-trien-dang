@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from datetime import date, timedelta
 from pathlib import Path
 
 os.environ["HTTT_DB_NAME"] = "HTTT_PTD_Test_" + uuid.uuid4().hex[:12]
@@ -229,6 +230,85 @@ def test_complete_case_and_controls(clients):
         == 409
     )
     ok(post(chiuy, "/api/actions/1.3", {"DsNguonId": source, "KetQua": "Thông qua"}))
+    missing_alert = next(
+        item
+        for item in ok(tochuc.get("/api/alerts"))
+        if item["MaHV"] == target and item["Loai"] == "THIEU_HS"
+    )
+    collection_data = {
+        "MaHV": target,
+        "BangDuLieu": "CT_PHIEUXACMINH",
+        "TruongDuLieu": "KetQua",
+        "NoiDungDeNghi": "Xác minh thân nhân",
+        "LyDo": "Thiếu dữ liệu lý lịch",
+        "SoVanBan": "VB-01",
+        "HanTraLoi": (date.today() + timedelta(days=30)).isoformat(),
+        "CanhBaoId": missing_alert["Id"],
+    }
+    assert post(canbo, "/api/collection-requests", collection_data).status_code == 403
+    collection_id = ok(post(tochuc, "/api/collection-requests", collection_data))["id"]
+    other_request = {
+        **collection_data,
+        "MaHV": "HV000002",
+        "NoiDungDeNghi": "<script>alert(1)</script>",
+    }
+    other_request.pop("CanhBaoId")
+    other_id = ok(post(tochuc, "/api/collection-requests", other_request))["id"]
+    assert chiuy.get(f"/api/collection-requests/{other_id}/print").status_code == 404
+    assert chiuy.get(f"/api/collection-requests/{other_id}/results").status_code == 404
+    other_paper = tochuc.get(f"/api/collection-requests/{other_id}/print")
+    assert (
+        "&lt;script&gt;" in other_paper.text
+        and "<script>alert(1)</script>" not in other_paper.text
+    )
+    assert all(
+        item["Id"] != other_id for item in ok(chiuy.get("/api/collection-requests"))
+    )
+    assert any(
+        item["Id"] == collection_id and item["NguonYeuCau"] == "Cảnh báo"
+        for item in ok(tochuc.get("/api/collection-requests"))
+    )
+    assert all(
+        item["Id"] != collection_id for item in ok(tochuc.get("/api/corrections"))
+    )
+    paper = tochuc.get(f"/api/collection-requests/{collection_id}/print")
+    assert paper.status_code == 200 and "VB-01" in paper.text
+    assert ok(tochuc.get(f"/api/collection-requests/{collection_id}/results")) == []
+    assert (
+        patch(
+            tochuc,
+            f"/api/collection-requests/{collection_id}/result",
+            {"KhoaKetQua": 999999, "LyDoXuLy": "Không có bản ghi"},
+        ).status_code
+        == 404
+    )
+    with connect() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "INSERT PHIEUXACMINH(MaHV,SoPhieu,NgayLap,KetQua,NguoiTao) OUTPUT inserted.Id VALUES(N'HV000002',N'XM-khac','2025-02-10',N'Đạt',N'tochuc1')"
+        )
+        other_sheet = cursor.fetchone()[0]
+        cursor.execute(
+            "INSERT CT_PHIEUXACMINH(PhieuId,NoiDung,KetQua) OUTPUT inserted.Id VALUES(?,N'Ngoài đơn vị',N'Đạt')",
+            other_sheet,
+        )
+        other_detail = cursor.fetchone()[0]
+    assert (
+        patch(
+            tochuc,
+            f"/api/collection-requests/{collection_id}/result",
+            {"KhoaKetQua": other_detail, "LyDoXuLy": "Sai học viên"},
+        ).status_code
+        == 404
+    )
+    assert (
+        patch(
+            chiuy,
+            f"/api/corrections/{collection_id}",
+            {"TrangThai": "Chấp thuận", "LyDoXuLy": "Sai loại yêu cầu"},
+        ).status_code
+        == 409
+    )
     assert (
         next(x for x in ok(canbo.get("/api/cases")) if x["MaHV"] == target)["TienTrinh"]
         == "Trong nguồn"
@@ -515,6 +595,42 @@ def test_complete_case_and_controls(clients):
     assert (
         ok(tochuc.get(f"/api/cases/{target}"))["verification_details"][0]["KetQua"]
         == "Phù hợp"
+    )
+    with connect() as connection:
+        detail_id = (
+            connection.cursor()
+            .execute(
+                "SELECT TOP 1 x.Id FROM CT_PHIEUXACMINH x JOIN PHIEUXACMINH p ON p.Id=x.PhieuId WHERE p.MaHV=?",
+                target,
+            )
+            .fetchval()
+        )
+    assert any(
+        item["Id"] == detail_id
+        for item in ok(tochuc.get(f"/api/collection-requests/{collection_id}/results"))
+    )
+    ok(
+        patch(
+            tochuc,
+            f"/api/collection-requests/{collection_id}/result",
+            {"KhoaKetQua": detail_id, "LyDoXuLy": "Đã đối chiếu văn bản"},
+        )
+    )
+    assert (
+        next(
+            item
+            for item in ok(tochuc.get("/api/collection-requests"))
+            if item["Id"] == collection_id
+        )["TrangThai"]
+        == "Đã nhận"
+    )
+    assert (
+        patch(
+            tochuc,
+            f"/api/collection-requests/{collection_id}/result",
+            {"KhoaKetQua": detail_id, "LyDoXuLy": "Lặp"},
+        ).status_code
+        == 409
     )
     assert (
         post(
@@ -1011,7 +1127,18 @@ def test_complete_case_and_controls(clients):
             {"MaHV": target, "CongDoan": "Quyết định", "MocKeHoach": "2025-03-05"},
         )
     )
+    ok(
+        post(
+            tochuc,
+            f"/api/plans/{plan}/milestones",
+            {"MaHV": "HV000001", "CongDoan": "Thẩm tra", "MocKeHoach": "2024-01-01"},
+        )
+    )
     ok(patch(chiuy, f"/api/plans/{plan}/approve"))
+    assert any(
+        item["MaHV"] == "HV000001" and item["Loai"] == "LECH_KH"
+        for item in ok(tochuc.get("/api/alerts"))
+    )
     indicator = next(
         item
         for item in ok(canbo.get("/api/source-indicators"))

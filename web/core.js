@@ -56,6 +56,7 @@ const navItems = [
   ["workflow", "Nghiệp vụ hồ sơ", "☷", ["canbo", "chiuy", "tochuc"]],
   ["plans", "Kế hoạch & tiêu chí", "◫", ["canbo", "chiuy", "tochuc"]],
   ["alerts", "Cảnh báo thời hạn", "◉", ["chiuy", "tochuc"]],
+  ["collections", "Thu thập bổ sung", "✦", ["chiuy", "tochuc"]],
   ["events", "Giám sát hệ thống", "◌", ["tochuc", "quantri"]],
   ["reports", "Báo cáo thống kê", "▥", ["tochuc"]],
   [
@@ -353,6 +354,8 @@ async function renderPage() {
       return renderPlans();
     case "alerts":
       return renderAlerts();
+    case "collections":
+      return renderCollectionRequests();
     case "events":
       return renderEvents();
     case "reports":

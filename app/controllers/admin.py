@@ -150,16 +150,16 @@ def set_user_active(identity: int, data: dict, user: dict = Depends(csrf)):
 
 @router.get("/api/corrections")
 def corrections(user: dict = Depends(session)):
-    query = "SELECT r.Id,r.MaHV,r.BangDuLieu,r.KhoaBanGhi,r.TruongDuLieu,r.NoiDungDeNghi,r.LyDo,r.LyDoXuLy,r.TrangThai,r.NgayTao,r.NgayDuyet,h.HoTen,h.DonVi FROM YEUCAUDIEUCHINH r JOIN HOCVIEN h ON h.MaHV=r.MaHV"
+    query = "SELECT r.Id,r.MaHV,r.BangDuLieu,r.KhoaBanGhi,r.TruongDuLieu,r.NoiDungDeNghi,r.LyDo,r.LyDoXuLy,r.TrangThai,r.NgayTao,r.NgayDuyet,h.HoTen,h.DonVi FROM YEUCAUDIEUCHINH r JOIN HOCVIEN h ON h.MaHV=r.MaHV WHERE r.LoaiYeuCau=N'Điều chỉnh'"
     params = []
     if user["MaNhom"] == "hocvien":
-        query += " WHERE r.MaHV=?"
+        query += " AND r.MaHV=?"
         params.append(user["MaHV"])
     elif user["MaNhom"] == "canbo":
-        query += " WHERE h.DonVi=? AND r.BangDuLieu IN (N'HOCVIEN',N'DSNGUON')"
+        query += " AND h.DonVi=? AND r.BangDuLieu IN (N'HOCVIEN',N'DSNGUON')"
         params.append(user["PhamViDonVi"])
     elif user["MaNhom"] == "chiuy":
-        query += " WHERE h.DonVi=?"
+        query += " AND h.DonVi=?"
         params.append(user["PhamViDonVi"])
     elif user["MaNhom"] != "tochuc":
         fail("Không có quyền xem yêu cầu", 403)

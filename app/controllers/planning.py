@@ -243,6 +243,40 @@ def alert_rows(cursor, user: dict) -> list[dict]:
     """Calculate live deadlines; the UI never treats reminders as decisions."""
     today = date.today()
     records = []
+    missing = all_rows(
+        cursor.execute(
+            "SELECT DISTINCT h.MaHV,h.HoTen,h.DonVi FROM HOCVIEN h "
+            "JOIN CT_DSNGUON c ON c.MaHV=h.MaHV JOIN DSNGUON d ON d.Id=c.DsNguonId AND d.TrangThaiDuyet=3 "
+            "LEFT JOIN LYLICH l ON l.MaHV=h.MaHV WHERE l.Id IS NULL"
+        )
+    )
+    for item in missing:
+        if user["MaNhom"] != "chiuy" or item["DonVi"] == user["PhamViDonVi"]:
+            records.append(
+                {
+                    **item,
+                    "Loai": "THIEU_HS",
+                    "NoiDung": "Thiếu lý lịch",
+                    "SoNgayCon": "—",
+                    "MucDo": 2,
+                }
+            )
+    deviations = all_rows(
+        cursor.execute(
+            "SELECT MaHV,HoTen,DonVi,CongDoan,DoLech,MucDo FROM V_LECH_KEHOACH WHERE MucDo>=2"
+        )
+    )
+    for item in deviations:
+        if user["MaNhom"] != "chiuy" or item["DonVi"] == user["PhamViDonVi"]:
+            records.append(
+                {
+                    **{key: item[key] for key in ("MaHV", "HoTen", "DonVi")},
+                    "Loai": "LECH_KH",
+                    "NoiDung": f"{item['CongDoan']} lệch kế hoạch",
+                    "SoNgayCon": f"-{item['DoLech']} ngày",
+                    "MucDo": item["MucDo"],
+                }
+            )
     query = "SELECT h.MaHV,h.HoTen,h.DonVi,k.NgayHop AS NghiQuyet,qd.NgayQD AS NgayQuyetDinh FROM HOCVIEN h JOIN NQKETNAP k ON k.MaHV=h.MaHV LEFT JOIN QUYETDINH qd ON qd.MaHV=h.MaHV AND qd.Loai=N'Kết nạp'"
     for item in all_rows(cursor.execute(query)):
         if user["MaNhom"] == "chiuy" and item["DonVi"] != user["PhamViDonVi"]:
@@ -301,7 +335,7 @@ def alert_rows(cursor, user: dict) -> list[dict]:
                     "MucDo": 3 if remaining < 0 else 2,
                 }
             )
-    return sorted(records, key=lambda record: (record["SoNgayCon"], record["MaHV"]))
+    return sorted(records, key=lambda record: (-record["MucDo"], record["MaHV"]))
 
 
 @router.get("/api/alerts")
@@ -311,7 +345,7 @@ def alerts(user: dict = Depends(session)):
         cursor = connection.cursor()
         records = alert_rows(cursor, user)
         for record in records:
-            description = f"{record['Loai']} cần xử lý"
+            description = record.get("NoiDung") or f"{record['Loai']} cần xử lý"
             existing = cursor.execute(
                 "SELECT Id,MucDo,TrangThai FROM CANHBAO WHERE MaHV=? AND LoaiCB=? AND NoiDung=?",
                 record["MaHV"],

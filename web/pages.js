@@ -409,6 +409,7 @@ async function renderPlansCore() {
 
 async function renderAlerts() {
   const rows = await api("/api/alerts");
+  state.cache.alerts = rows;
   $("#content").innerHTML =
     heading(
       "Cảnh báo thời hạn",
@@ -416,16 +417,62 @@ async function renderAlerts() {
     ) +
     `<div class="notice" style="margin-bottom:18px">Cảnh báo chỉ phục vụ đôn đốc. Quyết định và mốc kế hoạch do cấp có thẩm quyền xác nhận.</div>` +
     table(
-      ["Học viên", "Đơn vị", "Khâu", "Ngày làm việc còn lại", "Mức", "Xử lý"],
+      ["Học viên", "Đơn vị", "Khâu", "Ngày còn lại / lệch", "Mức", "Xử lý"],
       rows.map((x) => [
         `<a href="#" data-case="${esc(x.MaHV)}" class="row-link">${esc(x.MaHV)} · ${esc(x.HoTen)}</a>`,
         esc(x.DonVi),
-        esc(x.Loai),
+        esc(x.NoiDung || x.Loai),
         esc(x.SoNgayCon),
-        pill(x.MucDo === 3 ? "Quá hạn" : "Sắp đến hạn"),
-        x.TrangThai === "Mới"
+        pill(
+          x.Loai === "THIEU_HS"
+            ? "Thiếu hồ sơ"
+            : x.MucDo === 3
+              ? "Quá hạn"
+              : "Sắp đến hạn",
+        ),
+        (x.TrangThai === "Mới"
           ? button("Xác nhận đã xem", `alert-seen:${x.Id}`)
-          : pill("Đã xem"),
+          : pill("Đã xem")) +
+          (["THIEU_HS", "LECH_KH"].includes(x.Loai)
+            ? button("Lập phiếu", `new-collection:${x.Id}`)
+            : ""),
+      ]),
+    );
+}
+
+async function renderCollectionRequests() {
+  const rows = await api("/api/collection-requests");
+  state.cache.collections = rows;
+  $("#content").innerHTML =
+    heading(
+      "Thu thập bổ sung",
+      "Lập phiếu từ văn bản đã ký, theo dõi hạn trả lời và liên kết kết quả đã nhập vào hồ sơ.",
+      button("Lập yêu cầu", "new-collection", "primary"),
+    ) +
+    table(
+      [
+        "Mã",
+        "Học viên",
+        "Nội dung",
+        "Văn bản",
+        "Hạn trả lời",
+        "Trạng thái",
+        "",
+      ],
+      rows.map((x) => [
+        esc(x.Id),
+        `${esc(x.MaHV)} · ${esc(x.HoTen)}`,
+        `${esc(x.BangDuLieu)}.${esc(x.TruongDuLieu)}<br><small>${esc(x.NoiDungDeNghi)}</small>`,
+        esc(x.SoVanBan),
+        dateText(x.HanTraLoi),
+        pill(x.QuaHan ? "Quá hạn" : x.TrangThai) +
+          (x.KhoaKetQua
+            ? `<br><small>Kết quả: ${esc(x.BangKetQua)} #${esc(x.KhoaKetQua)}</small>`
+            : ""),
+        `<a class="button small" href="/api/collection-requests/${x.Id}/print" target="_blank" rel="noopener">In phiếu</a>` +
+          (x.TrangThai === "Chờ trả lời"
+            ? button("Ghi kết quả", `collection-result:${x.Id}`)
+            : ""),
       ]),
     );
 }

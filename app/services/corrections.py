@@ -143,7 +143,7 @@ def submit(cursor, data: dict, user: dict) -> dict:
     if str(old) == str(proposed) or old is None and proposed == "":
         fail("Giá trị đề nghị không thay đổi dữ liệu hiện tại")
     cursor.execute(
-        "INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau) OUTPUT inserted.Id VALUES(?,?,?,?,?,?,?,?)",
+        "INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) OUTPUT inserted.Id VALUES(?,?,?,?,?,?,?,?,?)",
         student,
         table,
         key,
@@ -152,6 +152,7 @@ def submit(cursor, data: dict, user: dict) -> dict:
         reason,
         str(old) if old is not None else None,
         user["Id"],
+        "Học viên" if user["MaNhom"] == "hocvien" else "Cán bộ",
     )
     identity = cursor.fetchone()[0]
     audit(
@@ -175,7 +176,11 @@ def decide(cursor, identity: int, data: dict, user: dict) -> dict:
             "SELECT * FROM YEUCAUDIEUCHINH WITH (UPDLOCK,HOLDLOCK) WHERE Id=?", identity
         )
     )
-    if not request or request["TrangThai"] != "Chờ duyệt":
+    if (
+        not request
+        or request["LoaiYeuCau"] != "Điều chỉnh"
+        or request["TrangThai"] != "Chờ duyệt"
+    ):
         fail("Yêu cầu không còn chờ duyệt", 409)
     table = request["BangDuLieu"]
     if table not in TABLES or not request["KhoaBanGhi"] or not request["TruongDuLieu"]:

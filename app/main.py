@@ -1,4 +1,4 @@
-"""Application entry point: initialize storage and assemble the four API areas."""
+"""Initialize storage and assemble the API controllers."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .controllers import admin, auth, planning, records
+from .controllers import admin, auth, collection, planning, records
 from .config import ROOT
 from .repositories.database import init_db
 from .repositories.seed import seed_demo, seed_permissions
@@ -27,6 +27,7 @@ app = FastAPI(title="Hồ sơ phát triển Đảng — Nhóm 8", lifespan=lifes
 app.mount("/assets", StaticFiles(directory=ROOT / "web"), name="assets")
 app.include_router(auth.router)
 app.include_router(records.router)
+app.include_router(collection.router)
 app.include_router(planning.router)
 app.include_router(admin.router)
 

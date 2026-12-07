@@ -130,7 +130,10 @@ async function handleExtendedAction(action) {
           });
         } catch (error) {
           if (!navigator.onLine || error instanceof TypeError) {
-            await queueAction("source-update", { DsNguonId: source.Id, ...data });
+            await queueAction("source-update", {
+              DsNguonId: source.Id,
+              ...data,
+            });
             return { queued: true };
           }
           throw error;
@@ -140,7 +143,9 @@ async function handleExtendedAction(action) {
     return true;
   }
   if (name === "delete-source") {
-    const source = (state.cache.sources || []).find((x) => String(x.Id) === arg);
+    const source = (state.cache.sources || []).find(
+      (x) => String(x.Id) === arg,
+    );
     if (!source) throw new Error("Không tìm thấy danh sách nguồn");
     if (!confirm("Xóa danh sách nguồn chưa duyệt này?")) return true;
     await api(`/api/source-lists/${source.Id}`, {
@@ -180,16 +185,109 @@ async function handleExtendedAction(action) {
     await renderPage();
     return true;
   }
+  if (name === "new-collection") {
+    const warning = (state.cache.alerts || []).find(
+      (x) => String(x.Id) === arg,
+    );
+    modal(
+      "Lập yêu cầu thu thập bổ sung",
+      "Chỉ ghi nhận phiếu dựa trên văn bản đã ký; hệ thống không tự gửi ra ngoài.",
+      [
+        {
+          name: "MaHV",
+          label: "Mã học viên",
+          value: warning?.MaHV || state.selectedCase || "",
+        },
+        {
+          name: "BangTruong",
+          label: "Dữ liệu cần xác minh",
+          type: "select",
+          options: [
+            { value: "KETQUAHTRL.DiemTB", label: "Điểm trung bình" },
+            { value: "KETQUAHTRL.XepLoaiHT", label: "Xếp loại học tập" },
+            { value: "KETQUAHTRL.XepLoaiRL", label: "Xếp loại rèn luyện" },
+            { value: "KETQUAHTRL.DiemChiHuy", label: "Điểm năng lực chỉ huy" },
+            { value: "KETQUAHTRL.KyLuatDen", label: "Thời hạn kỷ luật" },
+            { value: "CT_PHIEUXACMINH.NoiDung", label: "Nội dung xác minh" },
+            { value: "CT_PHIEUXACMINH.KetQua", label: "Kết quả xác minh" },
+          ],
+        },
+        {
+          name: "NoiDungDeNghi",
+          label: "Thông tin cần thu thập",
+          type: "textarea",
+        },
+        { name: "LyDo", label: "Lý do", type: "textarea" },
+        { name: "SoVanBan", label: "Số văn bản đã ký" },
+        {
+          name: "HanTraLoi",
+          label: "Hạn trả lời",
+          type: "date",
+          value: localToday(),
+        },
+      ],
+      "Lưu yêu cầu",
+      (values) => {
+        const [BangDuLieu, TruongDuLieu] = values.BangTruong.split(".");
+        delete values.BangTruong;
+        return api("/api/collection-requests", {
+          method: "POST",
+          body: JSON.stringify({
+            ...values,
+            BangDuLieu,
+            TruongDuLieu,
+            CanhBaoId: warning?.Id,
+          }),
+        });
+      },
+    );
+    return true;
+  }
+  if (name === "collection-result") {
+    const request = (state.cache.collections || []).find(
+      (x) => String(x.Id) === arg,
+    );
+    if (!request) throw new Error("Không tìm thấy yêu cầu thu thập");
+    const results = await api(`/api/collection-requests/${request.Id}/results`);
+    if (!results.length)
+      throw new Error(
+        `Chưa có kết quả cho học viên này; hãy nhập ở bước ${request.BangDuLieu === "KETQUAHTRL" ? "1.1" : "2.1"} trước`,
+      );
+    modal(
+      "Ghi nhận kết quả thu thập",
+      `${request.MaHV} · ${request.BangDuLieu}.${request.TruongDuLieu}. Chọn kết quả đã lưu ở bước nghiệp vụ.`,
+      [
+        {
+          name: "KhoaKetQua",
+          label: "Bản ghi kết quả",
+          type: "select",
+          options: results.map((x) => ({
+            value: String(x.Id),
+            label: x.Label,
+          })),
+        },
+        { name: "LyDoXuLy", label: "Ghi chú đối chiếu", type: "textarea" },
+      ],
+      "Ghi nhận",
+      (values) =>
+        api(`/api/collection-requests/${request.Id}/result`, {
+          method: "PATCH",
+          body: JSON.stringify(values),
+        }),
+    );
+    return true;
+  }
   if (name === "review-conflict") {
     modal(
       "Xác nhận đã xem xét xung đột",
       "Thao tác cũ không được áp dụng. Nếu cần, hãy nhập lại trên dữ liệu mới nhất.",
       [{ name: "LyDoXuLy", label: "Lý do xử lý", type: "textarea" }],
       "Ghi nhận",
-      (values) => api(`/api/offline-conflicts/${encodeURIComponent(arg)}/review`, {
-        method: "POST",
-        body: JSON.stringify(values),
-      }),
+      (values) =>
+        api(`/api/offline-conflicts/${encodeURIComponent(arg)}/review`, {
+          method: "POST",
+          body: JSON.stringify(values),
+        }),
     );
     return true;
   }
@@ -275,7 +373,15 @@ function renderField(item) {
     val = item.value != null ? esc(item.value) : "";
   let input = "";
   if (item.type === "select")
-    input = `<select name="${name}" ${required}><option value="">Chọn…</option>${(item.options || []).map((x) => `<option value="${esc(x)}" ${x === item.value ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+    input = `<select name="${name}" ${required}><option value="">Chọn…</option>${(
+      item.options || []
+    )
+      .map((x) => {
+        const optionValue = typeof x === "object" ? x.value : x;
+        const optionLabel = typeof x === "object" ? x.label : x;
+        return `<option value="${esc(optionValue)}" ${optionValue === item.value ? "selected" : ""}>${esc(optionLabel)}</option>`;
+      })
+      .join("")}</select>`;
   else if (["textarea", "json"].includes(item.type))
     input = `<textarea name="${name}" ${required} placeholder="${item.type === "json" ? 'Ví dụ: [{"QuanHe":"Bố","HoTen":"..."}]' : "Nhập nội dung"}">${val}</textarea>`;
   else
@@ -398,7 +504,12 @@ async function handleAction(action) {
         ...(!member
           ? [
               { name: "Lop", label: "Lớp", value: record.Lop, required: false },
-              { name: "KhoaHoc", label: "Khóa", value: record.KhoaHoc, required: false },
+              {
+                name: "KhoaHoc",
+                label: "Khóa",
+                value: record.KhoaHoc,
+                required: false,
+              },
             ]
           : []),
       ],
@@ -409,9 +520,12 @@ async function handleAction(action) {
   if (name === "delete-student" || name === "delete-member") {
     if (!confirm("Xóa bản ghi này khỏi danh mục?")) return;
     const member = name === "delete-member";
-    await api(`/api/${member ? "members" : "students"}/${encodeURIComponent(arg)}`, {
-      method: "DELETE",
-    });
+    await api(
+      `/api/${member ? "members" : "students"}/${encodeURIComponent(arg)}`,
+      {
+        method: "DELETE",
+      },
+    );
     notify("Đã xóa bản ghi");
     return renderPage();
   }
