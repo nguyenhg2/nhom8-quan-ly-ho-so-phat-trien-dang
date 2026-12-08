@@ -680,6 +680,18 @@ GO
 INSERT SCHEMA_MIGRATIONS(TenTep,MaBam) VALUES(N'012_closed_source_eligibility.sql','8093b01df7e4d818e527de2708b26c44ba0920f2d66f3155c4fa6122166845be');
 GO
 
+-- Migration 013_audit_sessions.sql
+
+-- Keep the session identifier on audit rows after a login session expires or is deleted.
+-- Existing rows have no reliable session identifier and remain NULL.
+ALTER TABLE NHATKYTHAOTAC ADD PhienId CHAR(64) NULL;
+GO
+CREATE INDEX IX_NHATKY_USER_SESSION ON NHATKYTHAOTAC(NguoiDungId,PhienId,Id DESC);
+GO
+
+INSERT SCHEMA_MIGRATIONS(TenTep,MaBam) VALUES(N'013_audit_sessions.sql','ab9de202e0c5ec74ba866498161a13e9e54fbc4c7205b008947d03d4224aff26');
+GO
+
 -- Synthetic demo data shared by the installer and app startup.
 
 INSERT NHOMNGUOIDUNG(MaNhom,TenNhom) VALUES(N'canbo',N'Cán bộ quản lý học viên');

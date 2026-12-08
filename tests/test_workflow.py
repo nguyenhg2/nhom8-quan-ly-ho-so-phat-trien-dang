@@ -88,17 +88,23 @@ def test_complete_case_and_controls(clients):
         clients[key] for key in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
     )
     target = "202301207"  # synthetic student in Đại đội 159, Tiểu đoàn 1
-    ok(post(canbo, "/api/students", {"MaHV": "HVTEST001", "HoTen": "Học viên thử"}))
-    ok(patch(canbo, "/api/students/HVTEST001", {"HoTen": "Học viên đã sửa"}))
-    assert delete(chiuy, "/api/students/HVTEST001").status_code == 403
+    assert (
+        post(
+            canbo, "/api/students", {"MaHV": "HVTEST001", "HoTen": "Sai mã"}
+        ).status_code
+        == 400
+    )
+    ok(post(canbo, "/api/students", {"MaHV": "202399901", "HoTen": "Học viên thử"}))
+    ok(patch(canbo, "/api/students/202399901", {"HoTen": "Học viên đã sửa"}))
+    assert delete(chiuy, "/api/students/202399901").status_code == 403
     assert delete(canbo, "/api/students/202201202").status_code == 403
-    ok(delete(canbo, "/api/students/HVTEST001"))
+    ok(delete(canbo, "/api/students/202399901"))
     assert delete(canbo, f"/api/students/{target}").status_code == 409
     ok(
         post(
             canbo,
             "/api/students",
-            {"MaHV": "HVRESULT001", "HoTen": "Học viên điểm thử"},
+            {"MaHV": "202399902", "HoTen": "Học viên điểm thử"},
         )
     )
     ok(
@@ -106,7 +112,7 @@ def test_complete_case_and_controls(clients):
             canbo,
             "/api/actions/1.1",
             {
-                "MaHV": "HVRESULT001",
+                "MaHV": "202399902",
                 "NamHoc": "2024-2025",
                 "HocKy": 1,
                 "DiemTB": 8,
@@ -115,7 +121,7 @@ def test_complete_case_and_controls(clients):
             },
         )
     )
-    result_id = ok(canbo.get("/api/cases/HVRESULT001"))["results"][0]["Id"]
+    result_id = ok(canbo.get("/api/cases/202399902"))["results"][0]["Id"]
     assert delete(chiuy, f"/api/results/{result_id}").status_code == 403
     with connect() as connection:
         outside_result = (
@@ -126,7 +132,7 @@ def test_complete_case_and_controls(clients):
     assert delete(canbo, f"/api/results/{outside_result}").status_code == 404
     ok(delete(canbo, f"/api/results/{result_id}"))
     assert delete(canbo, f"/api/results/{result_id}").status_code == 404
-    ok(delete(canbo, "/api/students/HVRESULT001"))
+    ok(delete(canbo, "/api/students/202399902"))
     ok(
         post(
             chiuy,
@@ -1017,8 +1023,20 @@ def test_complete_case_and_controls(clients):
     ok(
         post(
             chiuy,
+            "/api/members",
+            {
+                "MaDV": "DV-HELP",
+                "HoTen": "Nguyễn Đức Hùng",
+                "NgayChinhThuc": "2024-01-01",
+                "NgayBatDauCungHoc": "2025-03-01",
+            },
+        )
+    )
+    ok(
+        post(
+            chiuy,
             "/api/actions/2.8",
-            {"MaHV": target, "NgayLe": "2025-03-20", "MaDVGiupDo": "DV001"},
+            {"MaHV": target, "NgayLe": "2025-03-20", "MaDVGiupDo": "DV-HELP"},
         )
     )
     assert ok(chiuy.get(f"/api/cases/{target}"))["status"] == "Đảng viên dự bị"
@@ -1043,7 +1061,7 @@ def test_complete_case_and_controls(clients):
             "/api/actions/3.2",
             {
                 "MaHV": target,
-                "MaDV": "DV001",
+                "MaDV": "DV-HELP",
                 "NgayLap": "2026-03-21",
                 "UuDiem": "Tốt",
                 "KhuyetDiem": "Không",
@@ -1388,15 +1406,15 @@ def test_bulk_student_import(clients):
     canbo = clients["canbo"]
     rows = [
         {
-            "MaHV": "HVCSV001",
+            "MaHV": "202399903",
             "HoTen": "Học viên nhập CSV",
             "Lop": "L1",
             "KhoaHoc": "2026",
             "NgaySinh": "2005-01-01",
         },
-        {"MaHV": "HVCSV001", "HoTen": "Trùng mã"},
-        {"MaHV": "HVCSV002", "HoTen": "Ngoài đơn vị", "DonVi": "Đơn vị khác"},
-        {"MaHV": "HVCSV003", "HoTen": "Sai ngày", "NgaySinh": "không hợp lệ"},
+        {"MaHV": "202399903", "HoTen": "Trùng mã"},
+        {"MaHV": "202399904", "HoTen": "Ngoài đơn vị", "DonVi": "Đơn vị khác"},
+        {"MaHV": "202399905", "HoTen": "Sai ngày", "NgaySinh": "không hợp lệ"},
     ]
     assert (
         post(clients["hocvien"], "/api/students/bulk", {"rows": rows}).status_code
@@ -1409,7 +1427,7 @@ def test_bulk_student_import(clients):
         record = (
             connection.cursor()
             .execute(
-                "SELECT h.HoTen,h.DonVi,h.Lop,h.KhoaHoc FROM HOCVIEN h WHERE MaHV=N'HVCSV001'"
+                "SELECT h.HoTen,h.DonVi,h.Lop,h.KhoaHoc FROM HOCVIEN h WHERE MaHV=N'202399903'"
             )
             .fetchone()
         )
@@ -1558,7 +1576,7 @@ def test_non_admission_retention(clients):
     from app.services.retention import purge_sensitive
 
     canbo, tochuc = clients["canbo"], clients["tochuc"]
-    code = "HVRET001"
+    code = "202399908"
     ok(post(canbo, "/api/students", {"MaHV": code, "HoTen": "Học viên lưu trữ"}))
     with connect() as connection:
         cursor = connection.cursor()
@@ -1734,7 +1752,7 @@ def test_non_admission_retention(clients):
         )
     )
     assert denied["saved"] == 0 and len(denied["errors"]) == 1
-    admitted = "HVRET002"
+    admitted = "202399909"
     ok(post(canbo, "/api/students", {"MaHV": admitted, "HoTen": "Đã kết nạp"}))
     with connect() as connection:
         connection.cursor().execute(
@@ -1966,13 +1984,173 @@ def test_demo_cases_cover_stages(clients):
         student.close()
 
 
+def test_admin_catalog_and_given_name_order(clients):
+    admin, canbo, chiuy, tochuc = (
+        clients[key] for key in ("quantri", "canbo", "chiuy", "tochuc")
+    )
+    unit = "Đại đội 258, Tiểu đoàn 2"
+    for code, name in (("202388801", "Nguyễn Bình"), ("202388802", "Trần An")):
+        ok(
+            post(
+                admin,
+                "/api/students",
+                {
+                    "MaHV": code,
+                    "HoTen": name,
+                    "DonVi": unit,
+                    "Lop": "Đạn 1",
+                    "KhoaHoc": "K58",
+                },
+            )
+        )
+    assert (
+        patch(canbo, "/api/students/202388802", {"HoTen": "Sai phạm vi"}).status_code
+        == 403
+    )
+    assert [row["MaHV"] for row in ok(admin.get("/api/students?q=20238880"))] == [
+        "202388802",
+        "202388801",
+    ]
+    assert [row["MaHV"] for row in ok(tochuc.get("/api/cases?q=20238880"))] == [
+        "202388802",
+        "202388801",
+    ]
+    assert admin.get("/api/cases/202388802").status_code == 403
+    assert (
+        patch(
+            admin,
+            "/api/students/202388802",
+            {
+                "HoTen": "Trần An",
+                "NgaySinh": "2099-01-01",
+            },
+        ).status_code
+        == 400
+    )
+    ok(
+        patch(
+            admin,
+            "/api/students/202388802",
+            {
+                "HoTen": "Trần An",
+                "NgaySinh": "2004-05-20",
+                "Email": "tran.an@example.test",
+                "DonVi": "Hệ 3",
+                "Lop": "Đạn 1",
+                "KhoaHoc": "K58",
+            },
+        )
+    )
+    edited = ok(admin.get("/api/students?q=202388802"))[0]
+    assert (
+        edited["NgaySinh"] == "2004-05-20"
+        and edited["Email"] == "tran.an@example.test"
+        and edited["DonVi"] == "Hệ 3"
+    )
+
+    for code, name in (("DVSORT001", "Nguyễn Bình"), ("DVSORT002", "Trần An")):
+        ok(
+            post(
+                admin,
+                "/api/members",
+                {
+                    "MaDV": code,
+                    "HoTen": name,
+                    "DonVi": unit,
+                    "NgayChinhThuc": "2024-01-01",
+                    "NgayBatDauCungHoc": "2024-01-01",
+                },
+            )
+        )
+    assert [row["MaDV"] for row in ok(admin.get("/api/members?q=DVSORT"))] == [
+        "DVSORT002",
+        "DVSORT001",
+    ]
+    assert (
+        patch(chiuy, "/api/members/DVSORT002", {"HoTen": "Sai phạm vi"}).status_code
+        == 404
+    )
+    ok(
+        patch(
+            admin,
+            "/api/members/DVSORT002",
+            {
+                "HoTen": "Trần An",
+                "NgayChinhThuc": "2024-02-01",
+                "NgayBatDauCungHoc": "2024-02-01",
+                "DonVi": "Hệ 3",
+            },
+        )
+    )
+    updated_member = ok(admin.get("/api/members?q=DVSORT002"))[0]
+    assert updated_member["NgayChinhThuc"] == "2024-02-01"
+    assert updated_member["DonVi"] == "Hệ 3"
+    ok(delete(admin, "/api/members/DVSORT001"))
+    ok(delete(admin, "/api/members/DVSORT002"))
+    ok(delete(admin, "/api/students/202388801"))
+    ok(delete(admin, "/api/students/202388802"))
+
+
+def test_audit_grouped_by_user_and_session(clients):
+    from app.repositories.database import transaction
+    from app.services.workflow import audit
+
+    admin, canbo = clients["quantri"], clients["canbo"]
+    admin_id = ok(admin.get("/api/me"))["user"]["Id"]
+    actor = next(
+        item for item in ok(admin.get("/api/users")) if item["TenDangNhap"] == "canbo1"
+    )
+    ok(
+        post(
+            canbo,
+            "/api/students",
+            {"MaHV": "202399910", "HoTen": "Học viên kiểm nhật ký"},
+        )
+    )
+    assert canbo.get(f"/api/audit/users/{actor['Id']}/sessions").status_code == 403
+    sessions = ok(admin.get(f"/api/audit/users/{actor['Id']}/sessions"))
+    assert any(item["PhienId"] and item["SoThaoTac"] >= 2 for item in sessions)
+    entries = ok(
+        admin.get(
+            f"/api/audit/users/{actor['Id']}/entries?phien={sessions[0]['PhienId']}"
+        )
+    )["rows"]
+    assert any(
+        item["MaDoiTuong"] == "202399910" and item["HanhDong"] == "CREATE"
+        for item in entries
+    )
+    assert (
+        admin.get(f"/api/audit/users/{actor['Id']}/entries?phien=bad").status_code
+        == 400
+    )
+    ok(delete(canbo, "/api/students/202399910"))
+
+    with transaction() as connection:
+        cursor = connection.cursor()
+        for number in range(102):
+            audit(cursor, {"Id": admin_id}, "TEST_AUDIT", "TEST", str(number))
+    assert any(
+        item["PhienId"] is None
+        for item in ok(admin.get(f"/api/audit/users/{admin_id}/sessions"))
+    )
+    first = ok(admin.get(f"/api/audit/users/{admin_id}/entries?phien=legacy"))
+    assert len(first["rows"]) == 100 and first["has_more"]
+    next_page = ok(
+        admin.get(
+            f"/api/audit/users/{admin_id}/entries?phien=legacy&before={first['next_before']}"
+        )
+    )
+    assert next_page["rows"] and next_page["rows"][0]["Id"] < first["next_before"]
+    assert ok(admin.get("/api/audit/verify"))["valid"] is True
+
+
 def test_case_search_reaches_beyond_first_200(clients):
     with connect() as connection:
         connection.cursor().executemany(
             "INSERT HOCVIEN(MaHV,HoTen,DonVi) VALUES(?,?,N'Đại đội 159, Tiểu đoàn 1')",
             [(f"ZZZ{i:03d}", f"Học viên tìm kiếm {i}") for i in range(210)],
         )
-    initial = ok(clients["canbo"].get("/api/cases"))
+    initial = ok(clients["canbo"].get("/api/cases?sort=MaHV"))
     assert len(initial) == 200 and all(row["MaHV"] != "ZZZ209" for row in initial)
     found = ok(clients["canbo"].get("/api/cases?q=ZZZ209"))
     assert len(found) == 1 and found[0]["MaHV"] == "ZZZ209"

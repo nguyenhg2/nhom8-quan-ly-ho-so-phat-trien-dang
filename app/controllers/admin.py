@@ -4,7 +4,12 @@ from __future__ import annotations
 import re
 from fastapi import Depends
 from ..services.backup import create_backup, restore_test
-from ..repositories.database import all_rows, connect, transaction
+from ..repositories.database import (
+    all_rows,
+    connect,
+    transaction,
+    vietnamese_name_order,
+)
 from ..services.security import password_hash
 from ..services.workflow import audit, fail, verify_audit
 from fastapi import APIRouter
@@ -13,15 +18,52 @@ from .auth import csrf, role, session
 router = APIRouter()
 
 
-@router.get("/api/audit")
-def audit_log(user: dict = Depends(session)):
+@router.get("/api/audit/users/{identity}/sessions")
+def audit_sessions(identity: int, user: dict = Depends(session)):
     role(user, "quantri")
     with connect() as connection:
         return all_rows(
             connection.cursor().execute(
-                "SELECT TOP 200 a.Id,a.HanhDong,a.DoiTuong,a.MaDoiTuong,a.NoiDung,a.ThoiGian,u.TenDangNhap FROM NHATKYTHAOTAC a LEFT JOIN NGUOIDUNG u ON u.Id=a.NguoiDungId ORDER BY a.Id DESC"
+                "SELECT PhienId,MIN(ThoiGian) AS BatDau,MAX(ThoiGian) AS GanNhat,"
+                "COUNT(*) AS SoThaoTac,MAX(CASE WHEN HanhDong=N'LOGOUT' THEN 1 ELSE 0 END) AS DaDangXuat "
+                "FROM NHATKYTHAOTAC WHERE NguoiDungId=? GROUP BY PhienId ORDER BY MAX(Id) DESC",
+                identity,
             )
         )
+
+
+@router.get("/api/audit/users/{identity}/entries")
+def audit_entries(
+    identity: int,
+    phien: str,
+    before: int | None = None,
+    user: dict = Depends(session),
+):
+    role(user, "quantri")
+    if phien != "legacy" and not re.fullmatch(r"[0-9a-f]{64}", phien):
+        fail("Mã phiên không hợp lệ")
+    if before is not None and before < 1:
+        fail("Mã bản ghi không hợp lệ")
+    query = (
+        "SELECT TOP 101 Id,HanhDong,DoiTuong,MaDoiTuong,NoiDung,ThoiGian "
+        "FROM NHATKYTHAOTAC WHERE NguoiDungId=? AND "
+        + ("PhienId IS NULL" if phien == "legacy" else "PhienId=?")
+    )
+    params = [identity]
+    if phien != "legacy":
+        params.append(phien)
+    if before is not None:
+        query += " AND Id<?"
+        params.append(before)
+    query += " ORDER BY Id DESC"
+    with connect() as connection:
+        rows = all_rows(connection.cursor().execute(query, *params))
+    page = rows[:100]
+    return {
+        "rows": page,
+        "has_more": len(rows) > 100,
+        "next_before": page[-1]["Id"] if page else None,
+    }
 
 
 @router.get("/api/audit/verify")
@@ -59,7 +101,8 @@ def users(user: dict = Depends(session)):
     with connect() as connection:
         return all_rows(
             connection.cursor().execute(
-                "SELECT Id,TenDangNhap,MaNhom,HoTen,PhamViDonVi,MaHV,HoatDong,SaiLienTiep,KhoaDen FROM NGUOIDUNG ORDER BY Id"
+                "SELECT Id,TenDangNhap,MaNhom,HoTen,PhamViDonVi,MaHV,HoatDong,SaiLienTiep,KhoaDen FROM NGUOIDUNG "
+                f"ORDER BY {vietnamese_name_order('HoTen')}, Id"
             )
         )
 

@@ -123,7 +123,36 @@ def run():
         admin.locator('[data-action^="edit-user:"]').first.click()
         assert admin.locator("#modal-form [name=MaNhom]").is_visible()
         admin.get_by_role("button", name="Hủy").click()
+        admin.locator("tr").filter(has_text="admin").locator(
+            '[data-action^="audit-user:"]'
+        ).first.click()
+        admin.locator(
+            '#audit-session-panel [data-action^="audit-session:"]'
+        ).first.wait_for()
+        assert (
+            admin.locator('#audit-session-panel [data-action*="legacy"]').count()
+            < admin.locator(
+                '#audit-session-panel [data-action^="audit-session:"]'
+            ).count()
+        )
+        admin.locator(
+            '#audit-session-panel [data-action^="audit-session:"]'
+        ).first.click()
+        admin.locator("#audit-entry-panel tbody tr").first.wait_for()
         admin.screenshot(path=str(output / "admin.png"), full_page=True)
+        admin.locator(".nav-link[data-page=students]").click()
+        admin.locator("#student-search").fill("202301201")
+        admin.locator('[data-action="edit-student:202301201"]').click()
+        assert admin.locator("#modal-form [name=DonVi]").is_visible()
+        assert admin.locator("#modal-form [name=NgaySinh]").is_visible()
+        assert admin.locator("#modal-form [name=Email]").is_visible()
+        admin.get_by_role("button", name="Hủy").click()
+        admin.locator(".nav-link[data-page=members]").click()
+        admin.get_by_role("heading", name="Danh mục đảng viên").wait_for()
+        admin.locator('[data-action="edit-member:DV001"]').click()
+        assert admin.locator("#modal-form [name=DonVi]").is_visible()
+        assert admin.locator("#modal-form [name=NgayChinhThuc]").is_visible()
+        admin.get_by_role("button", name="Hủy").click()
         branch = browser.new_page(viewport={"width": 1440, "height": 900})
         branch.on("pageerror", lambda error: errors.append(str(error)))
         branch.goto(BASE, wait_until="networkidle")

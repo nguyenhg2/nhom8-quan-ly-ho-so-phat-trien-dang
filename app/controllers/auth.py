@@ -42,7 +42,7 @@ def session(request: Request) -> dict:
     with connect() as connection:
         user = one_row(
             connection.cursor().execute(
-                "SELECT u.Id,u.TenDangNhap,u.MaNhom,u.HoTen,u.PhamViDonVi,u.MaHV,u.HoatDong,u.PhaiDoiMatKhau,s.CsrfToken "
+                "SELECT u.Id,u.TenDangNhap,u.MaNhom,u.HoTen,u.PhamViDonVi,u.MaHV,u.HoatDong,u.PhaiDoiMatKhau,s.CsrfToken,s.TokenHash AS PhienId "
                 "FROM PHIENDANGNHAP s JOIN NGUOIDUNG u ON u.Id=s.NguoiDungId "
                 "WHERE s.TokenHash=? AND s.HetHan>SYSUTCDATETIME()",
                 token_hash(token),
@@ -122,6 +122,7 @@ def login(body: LoginBody, response: Response, request: Request):
                 csrf_token,
                 expiry(),
             )
+            account["PhienId"] = token_hash(token)
             audit(cursor, account, "LOGIN", "NGUOIDUNG", str(account["Id"]))
     if not valid:
         fail(

@@ -41,7 +41,15 @@ function parseCsv(
 }
 
 async function handleExtendedAction(action) {
-  const [name, arg, arg2] = action.split(":");
+  const [name, arg, arg2, arg3] = action.split(":");
+  if (name === "audit-user") {
+    await openAuditUser(arg);
+    return true;
+  }
+  if (name === "audit-session" || name === "audit-more") {
+    await openAuditSession(arg, arg2, name === "audit-more" ? arg3 : null);
+    return true;
+  }
   if (name === "non-admission") {
     const code = state.selectedCase;
     modal(
@@ -71,6 +79,9 @@ async function handleExtendedAction(action) {
       [
         { name: "MaDV", label: "Mã đảng viên" },
         { name: "HoTen", label: "Họ tên" },
+        ...(state.user.MaNhom === "quantri"
+          ? [{ name: "DonVi", label: "Đơn vị quản lý" }]
+          : []),
         { name: "NgayChinhThuc", label: "Ngày chính thức", type: "date" },
         {
           name: "NgayBatDauCungHoc",
@@ -589,11 +600,15 @@ async function handleAction(action) {
     return simpleForm(
       "Thêm học viên",
       [
-        { name: "MaHV", label: "Mã học viên" },
+        { name: "MaHV", label: "Mã học viên (ví dụ 202301134)" },
         { name: "HoTen", label: "Họ tên" },
+        ...(state.user.MaNhom === "quantri"
+          ? [{ name: "DonVi", label: "Đơn vị quản lý" }]
+          : []),
         { name: "Lop", label: "Lớp", required: false },
         { name: "KhoaHoc", label: "Khóa", required: false },
         { name: "NgaySinh", label: "Ngày sinh", type: "date", required: false },
+        { name: "Email", label: "Email", type: "email", required: false },
       ],
       "/api/students",
     );
@@ -607,6 +622,9 @@ async function handleAction(action) {
       member ? "Sửa đảng viên" : "Sửa học viên",
       [
         { name: "HoTen", label: "Họ tên", value: record.HoTen },
+        ...(state.user.MaNhom === "quantri"
+          ? [{ name: "DonVi", label: "Đơn vị quản lý", value: record.DonVi }]
+          : []),
         ...(!member
           ? [
               { name: "Lop", label: "Lớp", value: record.Lop, required: false },
@@ -616,8 +634,35 @@ async function handleAction(action) {
                 value: record.KhoaHoc,
                 required: false,
               },
+              {
+                name: "NgaySinh",
+                label: "Ngày sinh",
+                type: "date",
+                value: record.NgaySinh,
+                required: false,
+              },
+              {
+                name: "Email",
+                label: "Email",
+                type: "email",
+                value: record.Email,
+                required: false,
+              },
             ]
-          : []),
+          : [
+              {
+                name: "NgayChinhThuc",
+                label: "Ngày chính thức",
+                type: "date",
+                value: record.NgayChinhThuc,
+              },
+              {
+                name: "NgayBatDauCungHoc",
+                label: "Ngày bắt đầu cùng học tập",
+                type: "date",
+                value: record.NgayBatDauCungHoc,
+              },
+            ]),
       ],
       `/api/${member ? "members" : "students"}/${encodeURIComponent(arg)}`,
       "PATCH",
@@ -855,6 +900,15 @@ const tableCollator = new Intl.Collator("vi", {
   numeric: true,
   sensitivity: "base",
 });
+function comparePersonNames(first, second) {
+  const a = first.trim().split(/\s+/);
+  const b = second.trim().split(/\s+/);
+  return (
+    tableCollator.compare(a.at(-1), b.at(-1)) ||
+    tableCollator.compare(a[0], b[0]) ||
+    tableCollator.compare(first, second)
+  );
+}
 function tableValue(cell) {
   const value = cell?.textContent.trim() || "";
   const date = value.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
@@ -926,14 +980,14 @@ document.addEventListener("click", async (event) => {
     sorting.querySelector("span").textContent =
       direction === "ascending" ? "↑" : "↓";
     const body = card.querySelector("tbody");
+    const compare = sorting.textContent.includes("Họ tên")
+      ? comparePersonNames
+      : tableCollator.compare;
     [...body.querySelectorAll("tr[data-table-row]")]
       .sort(
         (a, b) =>
           (direction === "ascending" ? 1 : -1) *
-          tableCollator.compare(
-            tableValue(a.cells[column]),
-            tableValue(b.cells[column]),
-          ),
+          compare(tableValue(a.cells[column]), tableValue(b.cells[column])),
       )
       .forEach((row) => body.append(row));
     return;

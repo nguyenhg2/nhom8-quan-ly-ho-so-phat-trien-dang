@@ -1,6 +1,6 @@
 # Hệ thống quản lý hồ sơ phát triển Đảng — Nhóm 8
 
-Ứng dụng web nội bộ theo bản báo cáo mới nhất do người dùng cung cấp: `Nhom8_QL_HoSoPhatTrienDang (1).docx` (sửa ngày 07/12/2026, 21:00). Giao diện tiếng Việt, API FastAPI và CSDL SQL Server. Dữ liệu mẫu hoàn toàn giả lập.
+Ứng dụng web nội bộ theo báo cáo `Nhom8_QL_HoSoPhatTrienDang.docx` (bản mới nhất hiện có trong thư mục tải xuống, sửa ngày 08/12/2026). Giao diện tiếng Việt, API FastAPI và CSDL SQL Server. Dữ liệu mẫu hoàn toàn giả lập.
 
 ## Chạy tại máy hiện tại
 
@@ -16,7 +16,7 @@ Mở `http://127.0.0.1:8000`. Lần chạy đầu tạo CSDL `HTTT_PhatTrienDang
 
 ### Cài CSDL trực tiếp bằng tệp SQL
 
-Tệp [db/install_demo.sql](db/install_demo.sql) là bản xuất **đầy đủ để cài demo độc lập**, gồm 44 bảng, khóa và ràng buộc, view, trigger, 11 migration đã ghi nhận cùng 18 học viên, 6 đảng viên, 5 tài khoản, 23 quyền và kết quả học tập. Dữ liệu trong tệp đều giả lập. Trên máy khác, cài SQL Server và `sqlcmd`, đăng nhập Windows bằng tài khoản được phép tạo CSDL, rồi từ thư mục dự án chạy:
+Tệp [db/install_demo.sql](db/install_demo.sql) là bản xuất **đầy đủ để cài demo độc lập**, gồm 44 bảng, khóa và ràng buộc, view, trigger, 12 migration đã ghi nhận cùng 18 học viên, 6 đảng viên, 5 tài khoản, 23 quyền và kết quả học tập. Dữ liệu trong tệp đều giả lập. Trên máy khác, cài SQL Server và `sqlcmd`, đăng nhập Windows bằng tài khoản được phép tạo CSDL, rồi từ thư mục dự án chạy:
 
 ```powershell
 sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_PhatTrienDang_Nhom8 -i db\install_demo.sql
@@ -35,7 +35,7 @@ Tệp SQL này nâng tổng số lên **3.000 học viên, 400 đảng viên, 18
 
 ### Dữ liệu minh họa theo cơ cấu Học viện
 
-Học viên có họ tên đầy đủ, ngày sinh, lớp, đơn vị quản lý, khóa học, email `example.test` và điểm/xếp loại tương ứng. Mã học viên giả lập gồm 9 chữ số: trong bộ demo, K58 dùng mã bắt đầu `2022`, K59 là `2023`, K60 là `2024`, K61 là `2025`. Hai số cuối đại đội là khóa như quy tắc người dùng cung cấp:
+Học viên có họ tên đầy đủ, ngày sinh, lớp, đơn vị quản lý, khóa học, email `example.test` và điểm/xếp loại tương ứng. Form thêm học viên và nhập CSV chỉ nhận mã gồm 9 chữ số bắt đầu bằng `202`. Trong bộ demo, K58 dùng mã bắt đầu `2022`, K59 là `2023`, K60 là `2024`, K61 là `2025`. Hai số cuối đại đội là khóa như quy tắc người dùng cung cấp:
 
 | Đơn vị | Đại đội trong bộ demo (K58–K61) | Lớp minh họa |
 |---|---|---|
@@ -80,12 +80,12 @@ Sau khi chạy `scripts.seed_demo_cases`, mở `http://127.0.0.1:8000` và tìm 
 
 ## Phạm vi đã triển khai
 
-- Toàn bộ 23 chức năng đánh số 1.1–3.7 của báo cáo, theo ba giai đoạn: nguồn và hồ sơ đầu vào; thẩm tra và kết nạp; dự bị, chính thức và báo cáo. Form được tạo theo quyền của từng vai trò. Một số bước yêu cầu tải PDF, PNG hoặc JPEG trước khi lưu. Lý lịch lưu được dân tộc, hoàn cảnh kinh tế và từng thân nhân; phiếu xác minh lưu được nhiều nội dung chi tiết.
+- Toàn bộ 23 chức năng đánh số 1.1–3.7 của báo cáo, theo ba giai đoạn: nguồn và hồ sơ đầu vào; thẩm tra và kết nạp; dự bị, chính thức và báo cáo. Form được tạo theo quyền của từng vai trò. Một số bước yêu cầu tải PDF, PNG hoặc JPEG trước khi lưu. Lý lịch lưu được dân tộc, hoàn cảnh kinh tế và từng thân nhân; phiếu xác minh lưu được nhiều nội dung chi tiết. Mốc cùng học tập 12 tháng áp dụng cho đảng viên viết giấy giới thiệu ở bước 1.8, không áp dụng cho người được phân công giúp đỡ ở bước 2.8.
 - Danh mục học viên và đảng viên có thêm, sửa, xóa bản ghi chưa gắn hồ sơ; danh sách nguồn được sửa/xóa trước khi duyệt và kiểm tra phiên bản để tránh ghi đè; nhập học viên và kết quả học tập theo lô CSV, báo lỗi từng dòng; tiêu chí gợi ý nguồn gồm điểm trung bình, năng lực chỉ huy, xếp loại rèn luyện và thời hạn kỷ luật; kế hoạch, mốc theo học viên, độ lệch thực tế; cảnh báo hạn 60/30 ngày làm việc và 12 tháng dự bị có nút xác nhận đã xem, lưu người xử lý. Trạng thái hồ sơ được suy ra từ các bản ghi nghiệp vụ.
-- Danh mục học viên, đảng viên và hồ sơ có tìm theo mã/họ tên và sắp xếp theo trường trên toàn bộ kết quả trong phạm vi được xem; các bảng khác có lọc và sắp xếp những dòng đang hiển thị. Admin chọn vai trò, đánh dấu các bước nghiệp vụ được phép rồi lưu cùng lúc; mỗi bước chỉ cấp cho vai trò phụ trách theo quy trình. Admin có thể sửa tài khoản, đổi vai trò/phạm vi và vô hiệu hóa tài khoản thay cho xóa vật lý để giữ lịch sử truy cập.
+- Danh mục học viên, đảng viên và hồ sơ có tìm theo mã/họ tên và sắp xếp theo trường trên toàn bộ kết quả trong phạm vi được xem; sắp xếp họ tên theo tên, rồi họ và tên đệm. Các bảng khác có lọc và sắp xếp những dòng đang hiển thị. Admin chọn vai trò, đánh dấu các bước nghiệp vụ được phép rồi lưu cùng lúc; mỗi bước chỉ cấp cho vai trò phụ trách theo quy trình. Admin thêm/sửa danh mục, chỉ xóa bản ghi chưa có dữ liệu liên quan; quản lý tài khoản, vai trò/phạm vi và vô hiệu hóa tài khoản thay cho xóa vật lý. Admin không xem nội dung hồ sơ nhạy cảm hoặc thực hiện bước duyệt/thẩm định.
 - Tiêu chí xét và kế hoạch được sửa/xóa khi chưa duyệt; kế hoạch đã có mốc không được đổi đơn vị. Bản đã duyệt bị khóa để số liệu báo cáo và gợi ý nguồn giữ nhất quán.
 - Kết quả học tập được sửa trực tiếp từ hồ sơ bằng form 1.1. Chỉ cán bộ đúng đơn vị được xóa bản nhập nhầm; kết quả đã gắn danh sách nguồn hoặc yêu cầu thu thập không thể xóa.
-- Phân quyền theo vai trò và đơn vị; học viên chỉ xem hồ sơ của mình; khóa nghị quyết đã duyệt bằng trigger; kiểm phiếu ít nhất 2/3 **tổng** đảng viên chính thức; mã hóa AES-256 trường lý lịch, nội dung xác minh thân nhân và hình thức kỷ luật trong SQL Server (cán bộ tổ chức được xem bản giải mã); nhật ký thao tác có chuỗi băm, lịch sử đăng nhập, giám sát truy cập bất thường.
+- Phân quyền theo vai trò và đơn vị; học viên chỉ xem hồ sơ của mình; khóa nghị quyết đã duyệt bằng trigger; kiểm phiếu ít nhất 2/3 **tổng** đảng viên chính thức; mã hóa AES-256 trường lý lịch, nội dung xác minh thân nhân và hình thức kỷ luật trong SQL Server (cán bộ tổ chức được xem bản giải mã); nhật ký thao tác có chuỗi băm và mã phiên. Admin chọn tài khoản, rồi chọn phiên để xem thao tác, có thể tải thêm theo trang. Các bản ghi cũ trước migration 013 không thể xác định lại phiên và được nhóm là dữ liệu cũ; lịch sử đăng nhập vẫn hiển thị riêng.
 - Hàng đợi thao tác khi mất mạng được mã hóa AES-GCM trong trình duyệt. Sửa danh sách nguồn ngoại tuyến gửi kèm phiên bản gốc để phát hiện hai máy sửa cùng một danh sách; đồng bộ có mã chống gửi lặp. Cán bộ xem xung đột theo đơn vị trên trang tài khoản, ghi lý do xác nhận đã xem xét; thao tác cũ không tự ghi đè. Sao lưu đầy đủ dùng AES-GCM, SHA-256, `RESTORE VERIFYONLY`, phục hồi thử vào CSDL tạm và `DBCC CHECKDB`.
 - Báo cáo lưu trong CSDL, in qua trình duyệt, xuất CSV báo cáo, danh sách kết nạp và số liệu giả danh. Chi tiết hồ sơ hiện các văn bản nghiệp vụ được phép xem; có thể in bản tổng hợp hoặc từng văn bản với đúng quyền xem và trường nhạy cảm được che. Học viên không thấy ý kiến nội bộ. Yêu cầu điều chỉnh chỉ rõ bảng, khóa bản ghi, trường và giá trị mới; người xử lý khác người gửi, bắt buộc ghi lý do. Chấp thuận sẽ cập nhật bản ghi và mã kiểm tra trong một giao tác, ghi nhật ký, còn nghị quyết tiếp tục bị khóa khi sửa trực tiếp.
 - Chỉ tiêu trong báo cáo chỉ tính kế hoạch đã duyệt có năm học giao với kỳ báo cáo; năm học được tính từ ngày 01/09 đến 31/08 năm sau.

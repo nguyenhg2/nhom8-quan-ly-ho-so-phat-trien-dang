@@ -64,7 +64,7 @@ const navItems = [
     "♙",
     ["canbo", "chiuy", "tochuc", "quantri"],
   ],
-  ["members", "Danh mục đảng viên", "♧", ["chiuy", "tochuc"]],
+  ["members", "Danh mục đảng viên", "♧", ["chiuy", "tochuc", "quantri"]],
   ["sources", "Danh sách nguồn", "◇", ["canbo", "chiuy", "tochuc"]],
   ["workflow", "Nghiệp vụ hồ sơ", "☷", ["canbo", "chiuy", "tochuc"]],
   ["plans", "Kế hoạch & tiêu chí", "◫", ["canbo", "chiuy", "tochuc"]],

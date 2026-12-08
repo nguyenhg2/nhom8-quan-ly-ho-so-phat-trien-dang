@@ -105,7 +105,9 @@ def need(cursor, table: str, student: str, label: str, extra: str = ""):
 
 def student_row(cursor, student: str, user: dict):
     record = row(
-        cursor, "SELECT MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email FROM HOCVIEN WHERE MaHV=?", student
+        cursor,
+        "SELECT MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email FROM HOCVIEN WHERE MaHV=?",
+        student,
     )
     if not record:
         fail("Không tìm thấy học viên", 404)
@@ -221,7 +223,9 @@ def source_member(cursor, student: str):
         fail("Học viên chưa thuộc danh sách nguồn đã được chi bộ thông qua")
 
 
-def same_unit_official(cursor, student_record: dict, member_code: str, on_date: date):
+def same_unit_official(
+    cursor, student_record: dict, member_code: str, on_date: date, require_year=True
+):
     member = row(
         cursor,
         "SELECT MaDV,DonVi,NgayChinhThuc,NgayBatDauCungHoc,TrangThai FROM DANGVIEN WHERE MaDV=?",
@@ -235,7 +239,7 @@ def same_unit_official(cursor, student_record: dict, member_code: str, on_date: 
     ):
         fail("Đảng viên giới thiệu/giúp đỡ phải chính thức và cùng đơn vị")
     start = date.fromisoformat(member["NgayBatDauCungHoc"] or member["NgayChinhThuc"])
-    if add_months(start, 12) > on_date:
+    if require_year and add_months(start, 12) > on_date:
         fail("Đảng viên phải cùng học tập, công tác ít nhất 12 tháng")
 
 
@@ -268,9 +272,22 @@ def business_days(cursor, start: date, end: date) -> int:
     return result
 
 
-def audit_hash(before, actor, action, object_type, object_id, note, when) -> str:
+def audit_hash(
+    before, actor, action, object_type, object_id, note, when, session_id=None
+) -> str:
+    values = [
+        before,
+        actor,
+        action,
+        object_type,
+        object_id,
+        note or "",
+        when.isoformat(),
+    ]
+    if session_id:
+        values.append(session_id)
     payload = json.dumps(
-        [before, actor, action, object_type, object_id, note or "", when.isoformat()],
+        values,
         ensure_ascii=False,
         separators=(",", ":"),
     )
@@ -286,9 +303,12 @@ def audit(
     ).fetchone()
     before = previous[0] if previous else "0" * 64
     when = datetime.now(timezone.utc).replace(tzinfo=None)
-    digest = audit_hash(before, user["Id"], action, object_type, object_id, note, when)
+    session_id = user.get("PhienId")
+    digest = audit_hash(
+        before, user["Id"], action, object_type, object_id, note, when, session_id
+    )
     cursor.execute(
-        "INSERT NHATKYTHAOTAC(NguoiDungId,HanhDong,DoiTuong,MaDoiTuong,NoiDung,ThoiGian,HashTruoc,HashDong) VALUES(?,?,?,?,?,?,?,?)",
+        "INSERT NHATKYTHAOTAC(NguoiDungId,HanhDong,DoiTuong,MaDoiTuong,NoiDung,ThoiGian,HashTruoc,HashDong,PhienId) VALUES(?,?,?,?,?,?,?,?,?)",
         user["Id"],
         action,
         object_type,
@@ -297,6 +317,7 @@ def audit(
         when,
         before,
         digest,
+        session_id,
     )
     local_hour = (when + timedelta(hours=7)).hour
     if action not in ("LOGIN", "LOGOUT", "VIEW_BIODATA") and not 6 <= local_hour < 22:
@@ -309,16 +330,27 @@ def audit(
 
 def verify_audit(cursor) -> dict:
     records = cursor.execute(
-        "SELECT Id,NguoiDungId,HanhDong,DoiTuong,MaDoiTuong,NoiDung,ThoiGian,HashTruoc,HashDong FROM NHATKYTHAOTAC ORDER BY Id"
+        "SELECT Id,NguoiDungId,HanhDong,DoiTuong,MaDoiTuong,NoiDung,ThoiGian,HashTruoc,HashDong,PhienId FROM NHATKYTHAOTAC ORDER BY Id"
     ).fetchall()
     before = "0" * 64
     for record in records:
-        identity, actor, action, object_type, object_id, note, when, prev, digest = (
-            record
-        )
+        (
+            identity,
+            actor,
+            action,
+            object_type,
+            object_id,
+            note,
+            when,
+            prev,
+            digest,
+            session_id,
+        ) = record
         if (
             prev != before
-            or audit_hash(before, actor, action, object_type, object_id, note, when)
+            or audit_hash(
+                before, actor, action, object_type, object_id, note, when, session_id
+            )
             != digest
         ):
             return {"valid": False, "first_bad_id": identity, "checked": len(records)}
@@ -788,7 +820,7 @@ def perform_student(
         if day < date.fromisoformat(decision["NgayQD"]):
             fail("Ngày lễ không thể trước ngày quyết định")
         sponsor = value(data, "MaDVGiupDo")
-        same_unit_official(cursor, person, sponsor, day)
+        same_unit_official(cursor, person, sponsor, day, require_year=False)
         insert(
             cursor,
             "LEKETNAP",

@@ -9,7 +9,13 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from ..config import ROOT
 from ..repositories.biodata import read_biodata
-from ..repositories.database import all_rows, connect, one_row, transaction
+from ..repositories.database import (
+    all_rows,
+    connect,
+    one_row,
+    transaction,
+    vietnamese_name_order,
+)
 from ..services.workflow import audit, fail, student_row
 from .auth import csrf, role, session
 
@@ -50,7 +56,7 @@ FILE_TABLES = {table for table, fields in CASE_FIELDS.items() if "TepDinhKem" in
 @router.get("/api/cases")
 def cases(
     q: str = "",
-    sort: str = "MaHV",
+    sort: str = "HoTen",
     direction: str = "asc",
     user: dict = Depends(session),
 ):
@@ -77,7 +83,12 @@ def cases(
     if user["MaNhom"] == "hocvien":
         query += " AND v.MaHV=?"
         params.append(user["MaHV"])
-    query += f" ORDER BY {columns[sort]} {direction.upper()}"
+    order = (
+        vietnamese_name_order("v.HoTen", direction.upper())
+        if sort == "HoTen"
+        else f"{columns[sort]} {direction.upper()}"
+    )
+    query += f" ORDER BY {order}"
     if sort != "MaHV":
         query += ", v.MaHV"
     with connect() as connection:

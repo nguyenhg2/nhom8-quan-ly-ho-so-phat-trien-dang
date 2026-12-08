@@ -197,7 +197,7 @@ async function renderCases() {
   fillCaseTable(rows);
 }
 function directoryControls(name, placeholder, fields) {
-  return `<div class="filter-bar"><input id="${name}-search" class="search-input" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"><select id="${name}-sort" aria-label="Tiêu chí sắp xếp">${fields.map(([key, label]) => `<option value="${esc(key)}">Sắp xếp: ${esc(label)}</option>`).join("")}</select><select id="${name}-direction" aria-label="Thứ tự sắp xếp"><option value="asc">Tăng dần</option><option value="desc">Giảm dần</option></select></div>`;
+  return `<div class="filter-bar"><input id="${name}-search" class="search-input" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"><select id="${name}-sort" aria-label="Tiêu chí sắp xếp">${fields.map(([key, label]) => `<option value="${esc(key)}" ${key === "HoTen" ? "selected" : ""}>Sắp xếp: ${esc(label)}</option>`).join("")}</select><select id="${name}-direction" aria-label="Thứ tự sắp xếp"><option value="asc">Tăng dần</option><option value="desc">Giảm dần</option></select></div>`;
 }
 function fillCaseTable(rows) {
   $("#case-table").innerHTML = table(
@@ -310,10 +310,12 @@ async function renderStudents() {
     heading(
       "Danh mục học viên",
       "Thông tin cơ bản theo đơn vị; dữ liệu minh họa dùng để kiểm thử hệ thống.",
-      state.user.MaNhom === "canbo"
+      ["canbo", "quantri"].includes(state.user.MaNhom)
         ? button("Thêm học viên", "new-student", "primary") +
-            button("Nhập học viên CSV", "bulk-students") +
-            button("Nhập kết quả CSV", "bulk-results")
+            (state.user.MaNhom === "canbo"
+              ? button("Nhập học viên CSV", "bulk-students") +
+                button("Nhập kết quả CSV", "bulk-results")
+              : "")
         : "",
     ) +
     directoryControls("student", "Tìm theo mã hoặc họ tên", [
@@ -332,14 +334,16 @@ function fillStudentTable(rows) {
   $("#students-table").innerHTML = table(
     ["Mã", "Họ tên", "Ngày sinh", "Đơn vị", "Lớp", "Khóa", "Trạng thái", ""],
     rows.map((x) => [
-      `<a class="row-link" href="#" data-case="${esc(x.MaHV)}">${esc(x.MaHV)}</a>`,
+      state.user.MaNhom === "quantri"
+        ? esc(x.MaHV)
+        : `<a class="row-link" href="#" data-case="${esc(x.MaHV)}">${esc(x.MaHV)}</a>`,
       esc(x.HoTen),
       dateText(x.NgaySinh),
       esc(x.DonVi),
       esc(x.Lop),
       esc(x.KhoaHoc),
       pill(x.TrangThai),
-      state.user.MaNhom === "canbo"
+      ["canbo", "quantri"].includes(state.user.MaNhom)
         ? button("Sửa", `edit-student:${x.MaHV}`) +
           button("Xóa", `delete-student:${x.MaHV}`)
         : "",
@@ -355,7 +359,7 @@ async function renderMembers() {
     heading(
       "Danh mục đảng viên",
       "Đảng viên chính thức có thể giới thiệu và giúp đỡ học viên khi đáp ứng thời gian cùng học tập.",
-      state.user.MaNhom === "chiuy"
+      ["chiuy", "quantri"].includes(state.user.MaNhom)
         ? button("Thêm đảng viên", "new-member", "primary")
         : "",
     ) +
@@ -378,7 +382,7 @@ function fillMemberTable(rows) {
       esc(x.DonVi),
       pill(x.TrangThai),
       dateText(x.NgayChinhThuc),
-      state.user.MaNhom === "chiuy"
+      ["chiuy", "quantri"].includes(state.user.MaNhom)
         ? button("Sửa", `edit-member:${x.MaDV}`) +
           button("Xóa", `delete-member:${x.MaDV}`)
         : "",
@@ -621,9 +625,8 @@ async function renderCorrections() {
 }
 
 async function renderAdminCore() {
-  const [users, audit, logins, check] = await Promise.all([
+  const [users, logins, check] = await Promise.all([
     api("/api/users"),
-    api("/api/audit"),
     api("/api/logins"),
     api("/api/audit/verify"),
   ]);
@@ -643,26 +646,17 @@ async function renderAdminCore() {
         esc(roleName[x.MaNhom]),
         esc(x.PhamViDonVi || "Toàn hệ thống"),
         pill(x.HoatDong ? "Đang hoạt động" : "Đã khóa"),
-        x.Id !== state.user.Id
-          ? button("Sửa", `edit-user:${x.Id}`) +
-            button(
-              x.HoatDong ? "Ngừng sử dụng" : "Kích hoạt",
-              `toggle-user:${x.Id}:${x.HoatDong ? 0 : 1}`,
-            )
-          : "",
+        button("Nhật ký", `audit-user:${x.Id}`) +
+          (x.Id !== state.user.Id
+            ? button("Sửa", `edit-user:${x.Id}`) +
+              button(
+                x.HoatDong ? "Ngừng sử dụng" : "Kích hoạt",
+                `toggle-user:${x.Id}:${x.HoatDong ? 0 : 1}`,
+              )
+            : ""),
       ]),
     ) +
-    `<div class="section-grid" style="margin-top:18px"><section><div class="table-head"><h2>Nhật ký thao tác</h2></div>${table(
-      ["Lúc", "Người dùng", "Hành động", "Đối tượng"],
-      audit
-        .slice(0, 20)
-        .map((x) => [
-          dateText(x.ThoiGian),
-          esc(x.TenDangNhap),
-          esc(x.HanhDong),
-          `${esc(x.DoiTuong)} · ${esc(x.MaDoiTuong)}`,
-        ]),
-    )}</section><section><div class="table-head"><h2>Lịch sử đăng nhập</h2></div>${table(
+    `<div class="table-head" style="margin-top:18px"><h2>Nhật ký theo tài khoản / phiên</h2></div><section id="audit-session-panel" class="card section-card"><p class="small-note">Chọn Nhật ký ở một tài khoản để xem các phiên và thao tác.</p></section><div class="table-head" style="margin-top:18px"><h2>Lịch sử đăng nhập</h2></div>${table(
       ["Lúc", "Tài khoản", "Kết quả"],
       logins
         .slice(0, 20)
@@ -671,7 +665,57 @@ async function renderAdminCore() {
           esc(x.TenDangNhap),
           pill(x.ThanhCong ? "Thành công" : "Thất bại"),
         ]),
-    )}</section></div>`;
+    )}`;
+}
+
+async function openAuditUser(identity) {
+  const account = (state.cache.users || []).find(
+    (item) => String(item.Id) === String(identity),
+  );
+  if (!account) throw new Error("Không tìm thấy tài khoản");
+  const sessions = await api(`/api/audit/users/${identity}/sessions`);
+  state.cache.auditUser = identity;
+  $("#audit-session-panel").innerHTML =
+    `<h3>Nhật ký của ${esc(account.HoTen)} · ${esc(account.TenDangNhap)}</h3>` +
+    table(
+      ["Phiên", "Bắt đầu", "Lần cuối", "Thao tác", ""],
+      sessions.map((item) => [
+        item.PhienId
+          ? `Phiên ${esc(item.PhienId.slice(0, 8))}`
+          : "Ngoài phiên / dữ liệu cũ",
+        dateTimeText(item.BatDau),
+        dateTimeText(item.GanNhat),
+        `${item.SoThaoTac} · ${item.DaDangXuat ? "Đã đăng xuất" : "Chưa ghi nhận đăng xuất"}`,
+        button(
+          "Xem chi tiết",
+          `audit-session:${identity}:${item.PhienId || "legacy"}`,
+        ),
+      ]),
+    ) +
+    `<div id="audit-entry-panel" style="margin-top:18px"><p class="small-note">Chọn một phiên để xem chi tiết.</p></div>`;
+}
+
+async function openAuditSession(identity, phien, before = null) {
+  const query = new URLSearchParams({ phien });
+  if (before) query.set("before", before);
+  const result = await api(`/api/audit/users/${identity}/entries?${query}`);
+  state.cache.auditEntries = before
+    ? [...(state.cache.auditEntries || []), ...result.rows]
+    : result.rows;
+  $("#audit-entry-panel").innerHTML =
+    `<h3>Chi tiết ${phien === "legacy" ? "ngoài phiên / dữ liệu cũ" : `phiên ${esc(phien.slice(0, 8))}`}</h3>` +
+    table(
+      ["Thời gian", "Hành động", "Đối tượng", "Nội dung"],
+      state.cache.auditEntries.map((item) => [
+        dateTimeText(item.ThoiGian),
+        esc(item.HanhDong),
+        `${esc(item.DoiTuong)} · ${esc(item.MaDoiTuong)}`,
+        esc(item.NoiDung || "—"),
+      ]),
+    ) +
+    (result.has_more
+      ? `<p style="margin-top:12px">${button("Tải thêm thao tác", `audit-more:${identity}:${phien}:${result.next_before}`)}</p>`
+      : "");
 }
 
 async function renderAccountCore() {

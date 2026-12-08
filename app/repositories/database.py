@@ -57,6 +57,20 @@ def json_value(value):
     return value
 
 
+def vietnamese_name_order(column: str, direction: str = "ASC") -> str:
+    """Order by given name, then family name, then the full name."""
+    if direction not in ("ASC", "DESC"):
+        raise ValueError("Thứ tự sắp xếp không hợp lệ")
+    # Column names supplied here are fixed SQL identifiers from the callers.
+    name = f"LTRIM(RTRIM({column}))"
+    given = f"RIGHT({name},CHARINDEX(N' ',REVERSE({name})+N' ')-1)"
+    family = f"LEFT({name},CHARINDEX(N' ',{name}+N' ')-1)"
+    return ", ".join(
+        f"{part} COLLATE Vietnamese_100_CI_AS {direction}"
+        for part in (given, family, name)
+    )
+
+
 def init_db() -> None:
     with connect("master", autocommit=True) as master:
         exists = master.cursor().execute("SELECT DB_ID(?)", DB_NAME).fetchval()
