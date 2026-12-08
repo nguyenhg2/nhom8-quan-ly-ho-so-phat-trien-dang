@@ -1,4 +1,4 @@
-"""Students, members, results, source lists, and workflow entry points."""
+"""Students, results, certificates and source lists."""
 
 from __future__ import annotations
 import re
@@ -7,7 +7,6 @@ from html import escape
 import pyodbc
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
-from ..repositories.biodata import ENCRYPT
 from ..repositories.database import (
     all_rows,
     connect,
@@ -16,17 +15,46 @@ from ..repositories.database import (
     vietnamese_name_order,
 )
 from ..services.workflow import (
-    REVIEW_RANK,
+    ENCRYPT,
     audit,
     fail,
     perform,
-    source_eligible,
+    require_step,
     student_row,
     validate_source_candidates,
 )
 from .auth import csrf, role, session
 
 router = APIRouter()
+
+
+@router.get("/api/certificates")
+def certificates(user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    query = "SELECT g.MaHV,h.HoTen,h.DonVi,g.SoGiay,g.NgayCap FROM GIAYCNBD g JOIN HOCVIEN h ON h.MaHV=g.MaHV"
+    args = []
+    if user["MaNhom"] != "tochuc":
+        query += " WHERE h.DonVi=?"
+        args.append(user["PhamViDonVi"])
+    with connect() as connection:
+        return all_rows(
+            connection.cursor().execute(query + " ORDER BY g.NgayCap DESC", *args)
+        )
+
+
+@router.get("/api/students/{code}/results")
+def student_results(code: str, user: dict = Depends(session)):
+    with transaction() as connection:
+        cursor = connection.cursor()
+        student_row(cursor, code, user)
+        rows = all_rows(
+            cursor.execute(
+                "SELECT Id,MaHV,NamHoc,HocKy,DiemTB,DiemChiHuy,XepLoaiHT,XepLoaiRL,KyLuatDen FROM KETQUAHTRL WHERE MaHV=? ORDER BY NamHoc DESC,HocKy DESC",
+                code,
+            )
+        )
+        audit(cursor, user, "VIEW_RESULTS", "HOCVIEN", code)
+        return rows
 
 
 def submitted_codes(records: list) -> list[str]:
@@ -281,147 +309,6 @@ def delete_student(code: str, user: dict = Depends(csrf)):
     return {"ok": True}
 
 
-@router.get("/api/members")
-def members(
-    q: str = "",
-    sort: str = "HoTen",
-    direction: str = "asc",
-    user: dict = Depends(session),
-):
-    role(user, "canbo", "chiuy", "tochuc", "quantri")
-    columns = {
-        key: key for key in ("MaDV", "HoTen", "DonVi", "TrangThai", "NgayChinhThuc")
-    }
-    if sort not in columns or direction not in ("asc", "desc"):
-        fail("Tiêu chí sắp xếp không hợp lệ")
-    query = (
-        "SELECT TOP 200 MaDV,HoTen,DonVi,TrangThai,NgayChinhThuc,NgayBatDauCungHoc "
-        "FROM DANGVIEN WHERE (MaDV LIKE ? OR HoTen LIKE ?)"
-    )
-    params = [f"%{q[:60]}%", f"%{q[:60]}%"]
-    if user["MaNhom"] in ("canbo", "chiuy"):
-        query += " AND DonVi=?"
-        params.append(user["PhamViDonVi"])
-    order = (
-        vietnamese_name_order("HoTen", direction.upper())
-        if sort == "HoTen"
-        else f"{columns[sort]} {direction.upper()}"
-    )
-    query += f" ORDER BY {order}"
-    if sort != "MaDV":
-        query += ", MaDV"
-    with connect() as connection:
-        return all_rows(connection.cursor().execute(query, *params))
-
-
-@router.post("/api/members")
-def create_member(data: dict, user: dict = Depends(csrf)):
-    role(user, "chiuy", "quantri")
-    code = str(data.get("MaDV", "")).strip()
-    name = str(data.get("HoTen", "")).strip()
-    if not re.fullmatch(r"[A-Z0-9-]{3,20}", code) or not name:
-        fail("Cần mã đảng viên hợp lệ và họ tên")
-    try:
-        official = date.fromisoformat(data["NgayChinhThuc"])
-        together = date.fromisoformat(data["NgayBatDauCungHoc"])
-    except (KeyError, TypeError, ValueError):
-        fail("Cần ngày chính thức và ngày bắt đầu cùng học tập")
-    unit = (
-        user["PhamViDonVi"]
-        if user["MaNhom"] == "chiuy"
-        else str(data.get("DonVi") or "").strip()
-    )
-    if not unit or len(unit) > 40:
-        fail("Cần đơn vị quản lý hợp lệ")
-    with transaction() as connection:
-        cursor = connection.cursor()
-        if cursor.execute("SELECT 1 FROM DANGVIEN WHERE MaDV=?", code).fetchone():
-            fail("Mã đảng viên đã tồn tại", 409)
-        cursor.execute(
-            "INSERT DANGVIEN(MaDV,HoTen,DonVi,NgayChinhThuc,NgayBatDauCungHoc,TrangThai) VALUES(?,?,?,?,?,N'Chính thức')",
-            code,
-            name,
-            unit,
-            official,
-            together,
-        )
-        audit(cursor, user, "CREATE", "DANGVIEN", code)
-    return {"ok": True, "MaDV": code}
-
-
-@router.patch("/api/members/{code}")
-def edit_member(code: str, data: dict, user: dict = Depends(csrf)):
-    role(user, "chiuy", "quantri")
-    name = str(data.get("HoTen", "")).strip()
-    if not name:
-        fail("Họ tên không được để trống")
-    with transaction() as connection:
-        cursor = connection.cursor()
-        current = one_row(
-            cursor.execute(
-                "SELECT DonVi,NgayChinhThuc,NgayBatDauCungHoc FROM DANGVIEN WHERE MaDV=?",
-                code,
-            )
-        )
-        if not current or (
-            user["MaNhom"] == "chiuy" and current["DonVi"] != user["PhamViDonVi"]
-        ):
-            fail("Không tìm thấy đảng viên trong phạm vi được sửa", 404)
-        try:
-            official = date.fromisoformat(
-                data.get("NgayChinhThuc") or current["NgayChinhThuc"]
-            )
-            together = date.fromisoformat(
-                data.get("NgayBatDauCungHoc") or current["NgayBatDauCungHoc"]
-            )
-        except (TypeError, ValueError):
-            fail("Ngày chính thức hoặc ngày cùng học tập không hợp lệ")
-        unit = (
-            current["DonVi"]
-            if user["MaNhom"] == "chiuy"
-            else str(data.get("DonVi", current["DonVi"]) or "").strip()
-        )
-        if not unit or len(unit) > 40:
-            fail("Cần đơn vị quản lý hợp lệ")
-        cursor.execute(
-            "UPDATE DANGVIEN SET HoTen=?,DonVi=?,NgayChinhThuc=?,NgayBatDauCungHoc=? WHERE MaDV=?",
-            name,
-            unit,
-            official,
-            together,
-            code,
-        )
-        if cursor.rowcount != 1:
-            fail("Không tìm thấy đảng viên trong đơn vị", 404)
-        audit(cursor, user, "UPDATE", "DANGVIEN", code)
-    return {"ok": True}
-
-
-@router.delete("/api/members/{code}")
-def delete_member(code: str, user: dict = Depends(csrf)):
-    role(user, "chiuy", "quantri")
-    try:
-        with transaction() as connection:
-            cursor = connection.cursor()
-            member = one_row(
-                cursor.execute(
-                    "SELECT MaHV,DonVi FROM DANGVIEN WHERE MaDV=?",
-                    code,
-                )
-            )
-            if not member or (
-                user["MaNhom"] == "chiuy" and member["DonVi"] != user["PhamViDonVi"]
-            ):
-                fail("Không tìm thấy đảng viên trong đơn vị", 404)
-            if member["MaHV"]:
-                fail("Đảng viên đã gắn hồ sơ kết nạp; không thể xóa", 409)
-            cursor.execute("DELETE DANGVIEN WHERE MaDV=?", code)
-            audit(cursor, user, "DELETE", "DANGVIEN", code)
-    except pyodbc.IntegrityError:
-        fail("Đảng viên đã được ghi trong hồ sơ; không thể xóa", 409)
-    return {"ok": True}
-
-
 @router.post("/api/results/bulk")
 def bulk_results(data: dict, user: dict = Depends(csrf)):
     role(user, "canbo")
@@ -431,12 +318,12 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
     prepared, errors, seen = [], [], set()
     with transaction() as connection:
         cursor = connection.cursor()
+        require_step(cursor, "1.1", user)
         codes = submitted_codes(records) or [""]
         allowed = {
             row[0]: bool(row[1])
             for row in cursor.execute(
-                "SELECT h.MaHV,c.MaHV FROM HOCVIEN h "
-                "LEFT JOIN HOSOKETTHUC c ON c.MaHV=h.MaHV "
+                "SELECT h.MaHV,CAST(0 AS BIT) FROM HOCVIEN h "
                 f"WHERE h.DonVi=? AND h.MaHV IN ({','.join('?' for _ in codes)})",
                 user["PhamViDonVi"],
                 *codes,
@@ -448,6 +335,7 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                 year = str(item["NamHoc"]).strip()
                 semester = int(item["HocKy"])
                 score = float(item["DiemTB"])
+                command = float(item["DiemChiHuy"]) if item.get("DiemChiHuy") else None
                 training = str(item["XepLoaiRL"]).strip()
                 academic = str(item["XepLoaiHT"]).strip()
                 discipline = (
@@ -464,6 +352,8 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                     or not year
                     or semester not in (1, 2)
                     or not 0 <= score <= 10
+                    or command is not None
+                    and not 0 <= command <= 10
                     or not academic
                     or training not in ("Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc")
                     or discipline_text is not None
@@ -483,10 +373,12 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                         score,
                         academic,
                         training,
+                        command,
                         discipline,
                         discipline_text,
                         has_due,
                         has_discipline,
+                        "DiemChiHuy" in item,
                     )
                 )
                 seen.add(key)
@@ -509,10 +401,12 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                 score,
                 academic,
                 training,
+                command,
                 discipline,
                 discipline_text,
                 has_due,
                 has_discipline,
+                has_command,
             ) in prepared:
                 existing = cursor.execute(
                     "SELECT Id FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=? AND HocKy=?",
@@ -523,6 +417,9 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                 if existing:
                     updates = ["DiemTB=?", "XepLoaiHT=?", "XepLoaiRL=?"]
                     params = [score, academic, training]
+                    if has_command:
+                        updates.append("DiemChiHuy=?")
+                        params.append(command)
                     if has_due:
                         updates.append("KyLuatDen=?")
                         params.append(discipline)
@@ -536,13 +433,14 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                     )
                 else:
                     cursor.execute(
-                        f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen,HinhThucKyLuat) VALUES(?,?,?,?,?,?,?,{ENCRYPT})",
+                        f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy,KyLuatDen,HinhThucKyLuat) VALUES(?,?,?,?,?,?,?,?,{ENCRYPT})",
                         student,
                         year,
                         semester,
                         score,
                         academic,
                         training,
+                        command,
                         discipline,
                         discipline_text,
                         student,
@@ -571,6 +469,7 @@ def delete_result(identity: int, user: dict = Depends(csrf)):
     role(user, "canbo")
     with transaction() as connection:
         cursor = connection.cursor()
+        require_step(cursor, "1.1", user)
         result = one_row(
             cursor.execute(
                 "SELECT k.MaHV,k.NamHoc,h.DonVi FROM KETQUAHTRL k WITH (UPDLOCK) "
@@ -581,21 +480,11 @@ def delete_result(identity: int, user: dict = Depends(csrf)):
         if not result or result["DonVi"] != user["PhamViDonVi"]:
             fail("Không tìm thấy kết quả trong đơn vị", 404)
         if cursor.execute(
-            "SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", result["MaHV"]
+            "SELECT 1 FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId "
+            "WHERE c.MaHV=? AND d.NamHoc=?",
+            result["MaHV"],
+            result["NamHoc"],
         ).fetchone():
-            fail("Hồ sơ đã đóng; không thể xóa kết quả học tập", 409)
-        if (
-            cursor.execute(
-                "SELECT 1 FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId "
-                "WHERE c.MaHV=? AND d.NamHoc=?",
-                result["MaHV"],
-                result["NamHoc"],
-            ).fetchone()
-            or cursor.execute(
-                "SELECT 1 FROM YEUCAUDIEUCHINH WHERE BangKetQua=N'KETQUAHTRL' AND KhoaKetQua=?",
-                identity,
-            ).fetchone()
-        ):
             fail("Kết quả đã dùng trong danh sách nguồn hoặc yêu cầu thu thập", 409)
         cursor.execute("DELETE KETQUAHTRL WHERE Id=?", identity)
         audit(cursor, user, "DELETE", "KETQUAHTRL", str(identity), result["MaHV"])
@@ -685,6 +574,7 @@ def edit_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
 
 def update_source_list(cursor, identity: int, data: dict, user: dict):
     role(user, "canbo")
+    require_step(cursor, "1.2", user)
     codes = [
         code.strip()
         for code in str(data.get("MaHVList", "")).split(",")
@@ -735,6 +625,7 @@ def delete_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
         fail("Thiếu phiên bản danh sách")
     with transaction() as connection:
         cursor = connection.cursor()
+        require_step(cursor, "1.2", user)
         source = one_row(
             cursor.execute(
                 "SELECT DonVi,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK,HOLDLOCK) WHERE Id=?",
@@ -758,41 +649,12 @@ def delete_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
 
 
 @router.get("/api/candidates")
-def candidates(year: str, user: dict = Depends(session)):
-    role(user, "canbo")
+def candidates(year: str, unit: str | None = None, user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    from ..services.source import assess
+
     with connect() as connection:
-        cursor = connection.cursor()
-        criteria = one_row(
-            cursor.execute(
-                "SELECT TOP 1 DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu,BieuThuc FROM TIEUCHIXET WHERE NamHoc=? AND TrangThaiDuyet=3 ORDER BY Id DESC",
-                year,
-            )
-        )
-        if not criteria:
-            return {"criteria": None, "items": []}
-        records = all_rows(
-            cursor.execute(
-                "SELECT h.MaHV,h.HoTen,h.DonVi,k.DiemTB,k.DiemChiHuy,k.XepLoaiRL,k.KyLuatDen "
-                "FROM HOCVIEN h JOIN KETQUAHTRL k ON k.MaHV=h.MaHV "
-                "LEFT JOIN HOSOKETTHUC closed ON closed.MaHV=h.MaHV "
-                "WHERE closed.MaHV IS NULL AND h.DonVi=? AND k.NamHoc=? "
-                "AND k.HocKy=(SELECT MAX(k2.HocKy) FROM KETQUAHTRL k2 WHERE k2.MaHV=h.MaHV AND k2.NamHoc=k.NamHoc) "
-                "ORDER BY k.DiemTB DESC",
-                user["PhamViDonVi"],
-                year,
-            )
-        )
-    for record in records:
-        record["eligible"] = source_eligible(record, criteria)
-    records.sort(
-        key=lambda item: (
-            -item["DiemTB"],
-            -(item["DiemChiHuy"] or 0),
-            -REVIEW_RANK.get(item["XepLoaiRL"], -1),
-            item["MaHV"],
-        )
-    )
-    return {"criteria": criteria, "items": records}
+        return assess(connection.cursor(), year, user, unit)
 
 
 @router.post("/api/actions/{code}")

@@ -1,4 +1,4 @@
-"""Build a standalone sqlcmd installer with schema, migrations and demo rows."""
+"""Build a standalone sqlcmd installer with schema and demo rows."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def demo_hash(username: str) -> str:
 
 def build() -> tuple[str, str]:
     parts = [
-        "-- Synthetic local demo only. Run with sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_PhatTrienDang_Nhom8 -i db\\install_demo.sql",
+        "-- Synthetic local demo only. Run with sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_NguonDang_Nhom8 -i db\\install_demo.sql",
         "-- A unique master-key password is generated for each installation. Back up the SQL Server key for real deployments.",
         "SET ANSI_NULLS ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET CONCAT_NULL_YIELDS_NULL ON; SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT OFF;\nGO",
         "USE master;\nGO",
@@ -49,16 +49,7 @@ def build() -> tuple[str, str]:
         "EXEC(N'CREATE MASTER KEY ENCRYPTION BY PASSWORD = ''' + @secret + N'''');\nGO",
         "CREATE CERTIFICATE HoSoCert WITH SUBJECT = N'Mã hóa lý lịch hồ sơ phát triển Đảng';\nGO",
         "CREATE SYMMETRIC KEY HoSoAES WITH ALGORITHM = AES_256 ENCRYPTION BY CERTIFICATE HoSoCert;\nGO",
-        "CREATE TABLE SCHEMA_MIGRATIONS (TenTep NVARCHAR(200) NOT NULL PRIMARY KEY, MaBam CHAR(64) NOT NULL, NgayApDung DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME());\nGO",
     ]
-    for path in sorted((ROOT / "db" / "migrations").glob("*.sql")):
-        script = path.read_text(encoding="utf-8").replace("\r\n", "\n")
-        digest = hashlib.sha256(script.encode("utf-8")).hexdigest()
-        parts += [
-            f"-- Migration {path.name}",
-            script.strip(),
-            f"INSERT SCHEMA_MIGRATIONS(TenTep,MaBam) VALUES(N'{path.name}','{digest}');\nGO",
-        ]
     roles = [
         ("canbo", "Cán bộ quản lý học viên"),
         ("chiuy", "Chi ủy"),
@@ -149,14 +140,6 @@ def build() -> tuple[str, str]:
         )
         for i, (code, *_rest) in enumerate(students, 1)
     ]
-    members = [
-        ("DV001", "Nguyễn Văn Thành", unit(1, 59), "2022-06-15", "2022-09-01"),
-        ("DV002", "Trần Đức Cường", unit(2, 58), "2021-07-21", "2022-01-10"),
-        ("DV003", "Lê Quang Huy", unit(3, 60), "2022-03-12", "2022-08-01"),
-        ("DV004", "Phạm Xuân Bắc", unit(1, 59), "2020-11-09", "2021-02-01"),
-        ("DV005", "Bùi Việt Anh", unit(4, 58), "2021-05-23", "2022-09-01"),
-        ("DV006", "Đỗ Minh Tùng", unit(0, 59), "2022-08-17", "2023-01-01"),
-    ]
     accounts = [
         ("canbo1", "canbo", "Nguyễn Văn Hòa", unit(1, 59), None),
         ("chiuy1", "chiuy", "Trần Minh Đức", unit(1, 59), None),
@@ -189,11 +172,6 @@ def build() -> tuple[str, str]:
         ),
         f"UPDATE KETQUAHTRL SET KyLuatDen=DATEADD(DAY,30,CONVERT(date,GETDATE())) WHERE MaHV=N'{students[4][0]}';",
         insert(
-            "DANGVIEN",
-            ("MaDV", "HoTen", "DonVi", "NgayChinhThuc", "NgayBatDauCungHoc"),
-            members,
-        ),
-        insert(
             "NGUOIDUNG",
             ("TenDangNhap", "MatKhauHash", "MaNhom", "HoTen", "PhamViDonVi", "MaHV"),
             [
@@ -223,6 +201,11 @@ def build() -> tuple[str, str]:
             ("MaNhom", "MaQuyen"),
             [(step["role"], "STEP:" + step["code"]) for step in STEPS],
         ),
+        "INSERT KEHOACHPTD(TenKeHoach,NamHoc,DonVi,ChiTieuNguon,TrangThaiDuyet,NguoiTao) VALUES(N'Kế hoạch nguồn năm học 2026-2027',N'2026-2027',N'Đại đội 159, Tiểu đoàn 1',4,3,N'tochuc1');",
+        "INSERT DSNGUON(TenDot,DonVi,NamHoc,NgayLap,TrangThaiDuyet,NgayDuyet,NguoiTao) VALUES(N'Nguồn đã thông qua',N'Đại đội 159, Tiểu đoàn 1',N'2026-2027','2026-10-01',3,'2026-10-05',N'canbo1');",
+        "INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(1,N'202301201');",
+        "INSERT GIAYCNBD(MaHV,SoGiay,NgayCap,NguoiTao) VALUES(N'202301201',N'CN-2026-015','2026-11-15',N'canbo1');",
+        "INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy) VALUES(N'202301210',N'2025-2026',2,8.8,N'Giỏi',N'Tốt',8);",
         "GO\nPRINT N'Demo database ready.';\nGO",
     ]
     return "\n\n".join(parts + data_parts) + "\n", "\n\n".join(data_parts) + "\n"

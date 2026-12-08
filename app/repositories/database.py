@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import hashlib
 from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
@@ -78,6 +77,10 @@ def init_db() -> None:
             master.cursor().execute(f"CREATE DATABASE [{DB_NAME}]")
     with transaction() as connection:
         cursor = connection.cursor()
+        if cursor.execute("SELECT OBJECT_ID(N'dbo.DANGVIEN', N'U')").fetchval():
+            raise RuntimeError(
+                "CSDL thuộc bản đầy đủ. Đặt HTTT_DB_NAME=HTTT_NguonDang_Nhom8 để dùng phạm vi mới."
+            )
         if not cursor.execute("SELECT OBJECT_ID(N'dbo.HOCVIEN', N'U')").fetchval():
             run_script(cursor, ROOT / "db" / "schema.sql")
             password = ensure_local_secret().replace("'", "''")
@@ -87,28 +90,6 @@ def init_db() -> None:
             )
             cursor.execute(
                 "CREATE SYMMETRIC KEY HoSoAES WITH ALGORITHM = AES_256 ENCRYPTION BY CERTIFICATE HoSoCert"
-            )
-        if not cursor.execute(
-            "SELECT OBJECT_ID(N'dbo.SCHEMA_MIGRATIONS', N'U')"
-        ).fetchval():
-            cursor.execute(
-                "CREATE TABLE SCHEMA_MIGRATIONS (TenTep NVARCHAR(200) NOT NULL PRIMARY KEY, MaBam CHAR(64) NOT NULL, NgayApDung DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME())"
-            )
-        for path in sorted((ROOT / "db" / "migrations").glob("*.sql")):
-            script = path.read_text(encoding="utf-8").replace("\r\n", "\n")
-            digest = hashlib.sha256(script.encode("utf-8")).hexdigest()
-            applied = cursor.execute(
-                "SELECT MaBam FROM SCHEMA_MIGRATIONS WHERE TenTep=?", path.name
-            ).fetchval()
-            if applied:
-                if applied != digest:
-                    raise RuntimeError(
-                        f"Migration {path.name} đã thay đổi sau khi áp dụng"
-                    )
-                continue
-            run_script(cursor, path)
-            cursor.execute(
-                "INSERT SCHEMA_MIGRATIONS(TenTep,MaBam) VALUES(?,?)", path.name, digest
             )
 
 

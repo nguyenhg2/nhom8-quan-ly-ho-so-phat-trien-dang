@@ -8,18 +8,16 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .controllers import admin, auth, cases, catalog, collection, offline, planning
+from .controllers import admin, auth, catalog, planning
 from .config import ROOT
 from .repositories.database import init_db
-from .repositories.seed import seed_demo, seed_permissions
+from .repositories.seed import seed_demo
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
     seed_demo()
-    seed_permissions()
-    (ROOT / "data" / "uploads").mkdir(parents=True, exist_ok=True)
     yield
 
 
@@ -27,9 +25,6 @@ app = FastAPI(title="Hồ sơ phát triển Đảng — Nhóm 8", lifespan=lifes
 app.mount("/assets", StaticFiles(directory=ROOT / "web"), name="assets")
 app.include_router(auth.router)
 app.include_router(catalog.router)
-app.include_router(offline.router)
-app.include_router(cases.router)
-app.include_router(collection.router)
 app.include_router(planning.router)
 app.include_router(admin.router)
 

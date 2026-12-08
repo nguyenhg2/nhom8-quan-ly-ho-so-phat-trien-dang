@@ -7,15 +7,9 @@ import json
 from datetime import date
 
 from ..repositories.database import one_row
-from .workflow import as_vote, audit, fail, student_row, value
+from .workflow import audit, fail, student_row, value
 
 # Table and column names are constants; no request text is used as SQL syntax.
-RESOLUTION_FIELDS = {
-    "SoNQ": ("text", 80),
-    "TongSo": ("int", 0),
-    "CoMat": ("int", 0),
-    "TanThanh": ("int", 0),
-}
 TABLES = {
     "HOCVIEN": {
         "key": "MaHV",
@@ -31,26 +25,6 @@ TABLES = {
         "key": "Id",
         "approver": "chiuy",
         "fields": {"TenDot": ("text", 100), "YKien": ("text", 500)},
-    },
-    "NQKETNAP": {
-        "key": "MaHV",
-        "approver": "chiuy",
-        "fields": RESOLUTION_FIELDS,
-    },
-    "NQDANGUYKN": {
-        "key": "MaHV",
-        "approver": "tochuc",
-        "fields": RESOLUTION_FIELDS,
-    },
-    "NQCHINHTHUC": {
-        "key": "MaHV",
-        "approver": "chiuy",
-        "fields": RESOLUTION_FIELDS,
-    },
-    "NQDANGUYCT": {
-        "key": "MaHV",
-        "approver": "tochuc",
-        "fields": RESOLUTION_FIELDS,
     },
 }
 
@@ -190,10 +164,6 @@ def decide(cursor, identity: int, data: dict, user: dict) -> dict:
             fail("Bản ghi đã thay đổi; cần gửi lại yêu cầu", 409)
         kind, maximum = TABLES[table]["fields"][field]
         proposed = normalized(request["NoiDungDeNghi"], kind, maximum)
-        if field in ("TongSo", "CoMat", "TanThanh"):
-            votes = {name: record[name] for name in ("TongSo", "CoMat", "TanThanh")}
-            votes[field] = proposed
-            as_vote(votes)
         record[field] = proposed.isoformat() if isinstance(proposed, date) else proposed
         business = {name: record[name] for name in TABLES[table]["fields"]}
         digest = hashlib.sha256(

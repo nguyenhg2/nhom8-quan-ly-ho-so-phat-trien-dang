@@ -1,9 +1,8 @@
-"""Audit, backup, user administration, and reviewed corrections."""
+"""Session audit, user administration, and reviewed corrections."""
 
 from __future__ import annotations
 import re
 from fastapi import Depends
-from ..services.backup import create_backup, restore_test
 from ..repositories.database import (
     all_rows,
     connect,
@@ -84,17 +83,6 @@ def login_history(user: dict = Depends(session)):
         )
 
 
-@router.get("/api/events")
-def surveillance_events(user: dict = Depends(session)):
-    role(user, "quantri", "tochuc")
-    with connect() as connection:
-        return all_rows(
-            connection.cursor().execute(
-                "SELECT TOP 200 e.Id,e.LoaiSuKien,e.MucDo,e.NoiDung,e.ThoiGian,u.TenDangNhap FROM SUKIENGIAMSAT e LEFT JOIN NGUOIDUNG u ON u.Id=e.NguoiDungId ORDER BY e.Id DESC"
-            )
-        )
-
-
 @router.get("/api/users")
 def users(user: dict = Depends(session)):
     role(user, "quantri")
@@ -105,107 +93,6 @@ def users(user: dict = Depends(session)):
                 f"ORDER BY {vietnamese_name_order('HoTen')}, Id"
             )
         )
-
-
-@router.get("/api/backups")
-def backups(user: dict = Depends(session)):
-    role(user, "quantri")
-    with connect() as connection:
-        return all_rows(
-            connection.cursor().execute(
-                "SELECT TOP 50 Id,LoaiSaoLuu,TepSaoLuu,MaBamTep,KetQua,NgayThuPhucHoi,ThoiGian FROM NHATKYSAOLUU ORDER BY Id DESC"
-            )
-        )
-
-
-@router.post("/api/backups")
-def backup_now(user: dict = Depends(csrf)):
-    role(user, "quantri")
-    return create_backup(user)
-
-
-@router.post("/api/backups/{identity}/restore-test")
-def test_restore(identity: int, user: dict = Depends(csrf)):
-    role(user, "quantri")
-    return restore_test(identity, user)
-
-
-@router.post("/api/users")
-def add_user(data: dict, user: dict = Depends(csrf)):
-    role(user, "quantri")
-    username = str(data.get("TenDangNhap", "")).strip()
-    password = str(data.get("MatKhau", ""))
-    group = data.get("MaNhom")
-    name = str(data.get("HoTen") or username).strip()
-    unit = str(data.get("PhamViDonVi") or "").strip() or None
-    student = str(data.get("MaHV") or "").strip() or None
-    if (
-        not re.fullmatch(r"[a-zA-Z0-9_.-]{3,80}", username)
-        or len(password) < 12
-        or group not in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
-        or not name
-        or len(name) > 100
-    ):
-        fail("Tên đăng nhập, họ tên, mật khẩu hoặc vai trò không hợp lệ")
-    if group in ("canbo", "chiuy") and (not unit or len(unit) > 40):
-        fail("Cần đơn vị quản lý hợp lệ")
-    if group == "hocvien" and not student:
-        fail("Cần đơn vị hoặc mã học viên theo vai trò")
-    unit = unit if group in ("canbo", "chiuy") else None
-    student = student if group == "hocvien" else None
-    with transaction() as connection:
-        cursor = connection.cursor()
-        if cursor.execute(
-            "SELECT 1 FROM NGUOIDUNG WHERE TenDangNhap=?", username
-        ).fetchone():
-            fail("Tên đăng nhập đã tồn tại", 409)
-        if (
-            student
-            and not cursor.execute(
-                "SELECT 1 FROM HOCVIEN WHERE MaHV=?", student
-            ).fetchone()
-        ):
-            fail("Mã học viên không tồn tại")
-        cursor.execute(
-            "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
-            username,
-            password_hash(password),
-            group,
-            name,
-            unit,
-            student,
-        )
-        identity = cursor.fetchone()[0]
-        audit(cursor, user, "CREATE", "NGUOIDUNG", str(identity))
-    return {"ok": True, "id": identity}
-
-
-@router.patch("/api/users/{identity}/active")
-def set_user_active(identity: int, data: dict, user: dict = Depends(csrf)):
-    role(user, "quantri")
-    if not isinstance(data.get("active"), bool):
-        fail("Trạng thái tài khoản phải là đúng hoặc sai")
-    active = data["active"]
-    if identity == user["Id"] and not active:
-        fail("Không thể tự vô hiệu hóa tài khoản đang dùng")
-    with transaction() as connection:
-        cursor = connection.cursor()
-        cursor.execute(
-            "UPDATE NGUOIDUNG SET HoatDong=? WHERE Id=?", int(active), identity
-        )
-        if cursor.rowcount != 1:
-            fail("Không tìm thấy tài khoản", 404)
-        if not active:
-            cursor.execute("DELETE PHIENDANGNHAP WHERE NguoiDungId=?", identity)
-        audit(
-            cursor,
-            user,
-            "UPDATE",
-            "NGUOIDUNG",
-            str(identity),
-            "Bật" if active else "Tắt",
-        )
-    return {"ok": True}
 
 
 @router.patch("/api/users/{identity}")
@@ -302,3 +189,81 @@ def decide_correction(identity: int, data: dict, user: dict = Depends(csrf)):
 
     with transaction() as connection:
         return decide(connection.cursor(), identity, data, user)
+
+
+@router.post("/api/users")
+def add_user(data: dict, user: dict = Depends(csrf)):
+    role(user, "quantri")
+    username = str(data.get("TenDangNhap", "")).strip()
+    password = str(data.get("MatKhau", ""))
+    group = data.get("MaNhom")
+    name = str(data.get("HoTen") or username).strip()
+    unit = str(data.get("PhamViDonVi") or "").strip() or None
+    student = str(data.get("MaHV") or "").strip() or None
+    if (
+        not re.fullmatch(r"[a-zA-Z0-9_.-]{3,80}", username)
+        or len(password) < 12
+        or group not in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
+        or not name
+        or len(name) > 100
+    ):
+        fail("Tên đăng nhập, họ tên, mật khẩu hoặc vai trò không hợp lệ")
+    if group in ("canbo", "chiuy") and (not unit or len(unit) > 40):
+        fail("Cần đơn vị quản lý hợp lệ")
+    if group == "hocvien" and not student:
+        fail("Cần đơn vị hoặc mã học viên theo vai trò")
+    unit = unit if group in ("canbo", "chiuy") else None
+    student = student if group == "hocvien" else None
+    with transaction() as connection:
+        cursor = connection.cursor()
+        if cursor.execute(
+            "SELECT 1 FROM NGUOIDUNG WHERE TenDangNhap=?", username
+        ).fetchone():
+            fail("Tên đăng nhập đã tồn tại", 409)
+        if (
+            student
+            and not cursor.execute(
+                "SELECT 1 FROM HOCVIEN WHERE MaHV=?", student
+            ).fetchone()
+        ):
+            fail("Mã học viên không tồn tại")
+        cursor.execute(
+            "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
+            username,
+            password_hash(password),
+            group,
+            name,
+            unit,
+            student,
+        )
+        identity = cursor.fetchone()[0]
+        audit(cursor, user, "CREATE", "NGUOIDUNG", str(identity))
+    return {"ok": True, "id": identity}
+
+
+@router.patch("/api/users/{identity}/active")
+def set_user_active(identity: int, data: dict, user: dict = Depends(csrf)):
+    role(user, "quantri")
+    if not isinstance(data.get("active"), bool):
+        fail("Trạng thái tài khoản phải là đúng hoặc sai")
+    active = data["active"]
+    if identity == user["Id"] and not active:
+        fail("Không thể tự vô hiệu hóa tài khoản đang dùng")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "UPDATE NGUOIDUNG SET HoatDong=? WHERE Id=?", int(active), identity
+        )
+        if cursor.rowcount != 1:
+            fail("Không tìm thấy tài khoản", 404)
+        if not active:
+            cursor.execute("DELETE PHIENDANGNHAP WHERE NguoiDungId=?", identity)
+        audit(
+            cursor,
+            user,
+            "UPDATE",
+            "NGUOIDUNG",
+            str(identity),
+            "Bật" if active else "Tắt",
+        )
+    return {"ok": True}

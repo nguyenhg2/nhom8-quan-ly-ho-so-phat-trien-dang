@@ -1,4 +1,4 @@
-"""The 23 report functions, with server-side guards for their business order."""
+"""Source development rules and audit integrity."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 
-from ..repositories.biodata import ENCRYPT, save_biodata
-from ..config import ROOT
 from ..repositories.database import one_row
 from ..models.steps import STEP_BY_CODE
+
+ENCRYPT = "ENCRYPTBYKEY(KEY_GUID('HoSoAES'),CONVERT(NVARCHAR(MAX),?),1,CONVERT(VARBINARY(128),?))"
 
 
 def fail(message: str, status: int = 400):
@@ -47,60 +47,8 @@ def as_int(data: dict, key: str) -> int:
         fail(f"{key} phải là số nguyên")
 
 
-def as_list(data: dict, key: str, label: str) -> list:
-    items = value(data, key, False) or []
-    if isinstance(items, str):
-        try:
-            items = json.loads(items)
-        except json.JSONDecodeError:
-            fail(f"{label} phải là mảng JSON hợp lệ")
-    if not isinstance(items, list):
-        fail(f"{label} phải là mảng JSON")
-    return items
-
-
-def as_vote(data: dict) -> tuple[int, int, int]:
-    total, present, yes = (as_int(data, key) for key in ("TongSo", "CoMat", "TanThanh"))
-    if total <= 0 or not 0 <= yes <= present <= total or yes * 3 < total * 2:
-        fail("Số phiếu phải hợp lệ và có ít nhất 2/3 tổng số tán thành")
-    return total, present, yes
-
-
 def row(cursor, sql, *args):
     return one_row(cursor.execute(sql, *args))
-
-
-def exists(cursor, table: str, student: str, extra: str = "") -> bool:
-    allowed = {
-        "GIAYCNBD",
-        "DONXIN",
-        "LYLICH",
-        "NQGIOITHIEUDOAN",
-        "GIAYGT",
-        "PHIEUXACMINH",
-        "TONGHOPYKIEN",
-        "NQKETNAP",
-        "THAMDINH",
-        "NQDANGUYKN",
-        "LEKETNAP",
-        "BANTUKD",
-        "BANNHANXET",
-        "TONGHOPYKIENDB",
-        "NQCHINHTHUC",
-        "NQDANGUYCT",
-    }
-    if table not in allowed:
-        raise ValueError("Unknown table")
-    return bool(
-        cursor.execute(
-            f"SELECT TOP 1 1 FROM {table} WHERE MaHV=? {extra}", student
-        ).fetchone()
-    )
-
-
-def need(cursor, table: str, student: str, label: str, extra: str = ""):
-    if not exists(cursor, table, student, extra):
-        fail(f"Cần hoàn thành bước {label} trước")
 
 
 def student_row(cursor, student: str, user: dict):
@@ -120,99 +68,11 @@ def student_row(cursor, student: str, user: dict):
     return record
 
 
-def attachment(data: dict, student: str, required: bool = False):
-    filename = value(data, "TepDinhKem", required)
-    if not filename:
-        return None
-    if (
-        not isinstance(filename, str)
-        or len(filename) > 120
-        or not filename.startswith(student + "_")
-        or not filename.replace("_", "").replace(".", "").isalnum()
-    ):
-        fail("Mã tệp đính kèm không hợp lệ")
-    if not (ROOT / "data" / "uploads" / filename).is_file():
-        fail("Không tìm thấy tệp đính kèm")
-    return filename
-
-
 def insert(cursor, table: str, columns: list[str], values: list):
     placeholders = ",".join("?" for _ in columns)
     cursor.execute(
         f"INSERT {table}({','.join(columns)}) VALUES({placeholders})", *values
     )
-
-
-def insert_resolution(cursor, table: str, student: str, data: dict, actor: str):
-    total, present, yes = as_vote(data)
-    insert(
-        cursor,
-        table,
-        [
-            "MaHV",
-            "SoNQ",
-            "NgayHop",
-            "TongSo",
-            "CoMat",
-            "TanThanh",
-            "TrangThaiDuyet",
-            "TepDinhKem",
-            "NguoiTao",
-        ],
-        [
-            student,
-            value(data, "SoNQ"),
-            as_date(data, "NgayHop"),
-            total,
-            present,
-            yes,
-            3,
-            attachment(data, student, True),
-            actor,
-        ],
-    )
-
-
-def save_decision(cursor, student: str, data: dict, actor: str, official: bool):
-    branch_table = "NQCHINHTHUC" if official else "NQKETNAP"
-    committee_table = "NQDANGUYCT" if official else "NQDANGUYKN"
-    label = "chính thức" if official else "kết nạp"
-    need(cursor, committee_table, student, f"nghị quyết đảng ủy {label}")
-    day = as_date(data, "NgayQD")
-    branch = row(cursor, f"SELECT NgayHop FROM {branch_table} WHERE MaHV=?", student)
-    committee = row(
-        cursor, f"SELECT NgayHop FROM {committee_table} WHERE MaHV=?", student
-    )
-    if day < date.fromisoformat(branch["NgayHop"]):
-        fail("Ngày quyết định không thể trước nghị quyết chi bộ")
-    if day < date.fromisoformat(committee["NgayHop"]):
-        fail("Ngày quyết định không thể trước nghị quyết đảng ủy")
-    insert(
-        cursor,
-        "QUYETDINH",
-        ["MaHV", "Loai", "SoQD", "NgayQD", "TepDinhKem", "NguoiTao"],
-        [
-            student,
-            "Chính thức" if official else "Kết nạp",
-            value(data, "SoQD"),
-            day,
-            attachment(data, student, True),
-            actor,
-        ],
-    )
-    if official:
-        cursor.execute(
-            "UPDATE DANGVIEN SET TrangThai=N'Chính thức', NgayChinhThuc=? WHERE MaHV=?",
-            day,
-            student,
-        )
-    days = business_days(cursor, date.fromisoformat(branch["NgayHop"]), day)
-    return {
-        "ok": True,
-        "student": student,
-        "business_days": days,
-        "late": days > (30 if official else 60),
-    }
 
 
 def source_member(cursor, student: str):
@@ -221,55 +81,6 @@ def source_member(cursor, student: str):
         student,
     ).fetchone():
         fail("Học viên chưa thuộc danh sách nguồn đã được chi bộ thông qua")
-
-
-def same_unit_official(
-    cursor, student_record: dict, member_code: str, on_date: date, require_year=True
-):
-    member = row(
-        cursor,
-        "SELECT MaDV,DonVi,NgayChinhThuc,NgayBatDauCungHoc,TrangThai FROM DANGVIEN WHERE MaDV=?",
-        member_code,
-    )
-    if (
-        not member
-        or member["DonVi"] != student_record["DonVi"]
-        or member["TrangThai"] != "Chính thức"
-        or not member["NgayChinhThuc"]
-    ):
-        fail("Đảng viên giới thiệu/giúp đỡ phải chính thức và cùng đơn vị")
-    start = date.fromisoformat(member["NgayBatDauCungHoc"] or member["NgayChinhThuc"])
-    if require_year and add_months(start, 12) > on_date:
-        fail("Đảng viên phải cùng học tập, công tác ít nhất 12 tháng")
-
-
-def add_months(day: date, months: int) -> date:
-    target_year = day.year + (day.month - 1 + months) // 12
-    target_month = (day.month - 1 + months) % 12 + 1
-    import calendar
-
-    return date(
-        target_year,
-        target_month,
-        min(day.day, calendar.monthrange(target_year, target_month)[1]),
-    )
-
-
-def business_days(cursor, start: date, end: date) -> int:
-    if end <= start:
-        return 0
-    holidays = {
-        r[0]
-        for r in cursor.execute(
-            "SELECT Ngay FROM NGAYNGHI WHERE Ngay>? AND Ngay<=?", start, end
-        ).fetchall()
-    }
-    current, result = start, 0
-    while current < end:
-        current += timedelta(days=1)
-        if current.weekday() < 5 and current not in holidays:
-            result += 1
-    return result
 
 
 def audit_hash(
@@ -358,7 +169,7 @@ def verify_audit(cursor) -> dict:
     return {"valid": True, "checked": len(records)}
 
 
-def perform(cursor, code: str, data: dict, user: dict) -> dict:
+def require_step(cursor, code: str, user: dict):
     step = STEP_BY_CODE.get(code)
     if not step:
         fail("Chức năng không tồn tại", 404)
@@ -370,6 +181,11 @@ def perform(cursor, code: str, data: dict, user: dict) -> dict:
         "STEP:" + code,
     ).fetchone():
         fail("Quyền thao tác đã bị thu hồi", 403)
+    return step
+
+
+def perform(cursor, code: str, data: dict, user: dict) -> dict:
+    step = require_step(cursor, code, user)
     for item in step["fields"]:
         if item["required"]:
             value(data, item["name"])
@@ -377,12 +193,8 @@ def perform(cursor, code: str, data: dict, user: dict) -> dict:
         return create_source(cursor, data, user)
     if code == "1.3":
         return approve_source(cursor, data, user)
-    if code == "3.7":
-        return create_report(cursor, data, user)
     student = value(data, "MaHV")
     person = student_row(cursor, student, user)
-    if cursor.execute("SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", student).fetchone():
-        fail("Hồ sơ không kết nạp đã đóng", 409)
     try:
         result = perform_student(cursor, code, data, user, person)
     except Exception as error:
@@ -426,47 +238,18 @@ def create_source(cursor, data: dict, user: dict) -> dict:
 REVIEW_RANK = {"Yếu": 0, "Trung bình": 1, "Khá": 2, "Tốt": 3, "Xuất sắc": 4}
 
 
-def source_eligible(result: dict | None, criteria: dict) -> bool:
-    """The same source rule is used for suggestions and final validation."""
-    return bool(
-        result
-        and result["DiemTB"] >= criteria["DiemToiThieu"]
-        and (result["DiemChiHuy"] or 0) >= criteria["DiemChiHuyToiThieu"]
-        and REVIEW_RANK.get(result["XepLoaiRL"], -1)
-        >= REVIEW_RANK.get(criteria["XepLoaiRLToiThieu"], 99)
-        and (
-            not result["KyLuatDen"]
-            or date.fromisoformat(result["KyLuatDen"]) < date.today()
-        )
-    )
-
-
 def validate_source_candidates(cursor, codes: list[str], year: str, user: dict):
-    criteria = row(
-        cursor,
-        "SELECT TOP 1 DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu FROM TIEUCHIXET WHERE NamHoc=? AND TrangThaiDuyet=3 ORDER BY Id DESC",
-        year,
-    )
-    if not criteria:
-        fail("Chưa có tiêu chí xét đã duyệt cho năm học")
-    for student in codes:
-        student_row(cursor, student, user)
-        if cursor.execute("SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", student).fetchone():
-            fail(f"{student} có hồ sơ không kết nạp đã đóng")
-        result = row(
-            cursor,
-            "SELECT TOP 1 DiemTB,DiemChiHuy,XepLoaiRL,KyLuatDen FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=? ORDER BY HocKy DESC",
-            student,
-            year,
-        )
-        if (
-            result
-            and result["KyLuatDen"]
-            and date.fromisoformat(result["KyLuatDen"]) >= date.today()
-        ):
-            fail(f"{student} còn trong thời hạn kỷ luật")
-        if not source_eligible(result, criteria):
-            fail(f"{student} không đạt tiêu chí xét")
+    from .source import assess
+
+    result = assess(cursor, year, user)
+    by_code = {item["MaHV"]: item for item in result["items"]}
+    for code in codes:
+        if code not in by_code:
+            fail("Học viên ngoài đơn vị", 403)
+        if not by_code[code]["eligible"]:
+            fail(f"{code}: {by_code[code]['LyDo']}")
+        if by_code[code]["TrongNguon"]:
+            fail(f"{code}: đã thuộc nguồn đã duyệt")
 
 
 def approve_source(cursor, data: dict, user: dict) -> dict:
@@ -480,14 +263,20 @@ def approve_source(cursor, data: dict, user: dict) -> dict:
         fail("Danh sách ngoài phạm vi đơn vị", 403)
     if record["TrangThaiDuyet"] == 3:
         fail("Danh sách đã thông qua và bị khóa")
-    if cursor.execute(
-        "SELECT 1 FROM CT_DSNGUON c JOIN HOSOKETTHUC k ON k.MaHV=c.MaHV WHERE c.DsNguonId=?",
-        list_id,
-    ).fetchone():
-        fail("Danh sách chứa hồ sơ không kết nạp đã đóng")
     if value(data, "KetQua") not in ("Thông qua", "Yêu cầu điều chỉnh"):
         fail("Kết quả xét danh sách nguồn không hợp lệ")
     status = 3 if value(data, "KetQua") == "Thông qua" else 2
+    if status == 3:
+        codes = [
+            r[0]
+            for r in cursor.execute(
+                "SELECT MaHV FROM CT_DSNGUON WHERE DsNguonId=?", list_id
+            ).fetchall()
+        ]
+        year = cursor.execute(
+            "SELECT NamHoc FROM DSNGUON WHERE Id=?", list_id
+        ).fetchval()
+        validate_source_candidates(cursor, codes, year, user)
     if status == 2 and not value(data, "YKien", False):
         fail("Cần nêu lý do điều chỉnh")
     cursor.execute(
@@ -506,45 +295,6 @@ def approve_source(cursor, data: dict, user: dict) -> dict:
         "Thông qua" if status == 3 else "Yêu cầu điều chỉnh",
     )
     return {"ok": True, "list_id": list_id, "status": status}
-
-
-def create_report(cursor, data: dict, user: dict) -> dict:
-    start, end = as_date(data, "TuNgay"), as_date(data, "DenNgay")
-    if end < start:
-        fail("Ngày kết thúc phải sau ngày bắt đầu")
-    unit = value(data, "DonVi", False)
-    params = [start, end, unit, unit]
-    stats = {}
-    for name, query in {
-        "nguon": "SELECT COUNT(DISTINCT c.MaHV) FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId JOIN HOCVIEN h ON h.MaHV=c.MaHV WHERE d.TrangThaiDuyet=3 AND d.NgayLap BETWEEN ? AND ? AND (? IS NULL OR h.DonVi=?)",
-        "boi_duong": "SELECT COUNT(DISTINCT g.MaHV) FROM GIAYCNBD g JOIN HOCVIEN h ON h.MaHV=g.MaHV WHERE g.NgayCap BETWEEN ? AND ? AND (? IS NULL OR h.DonVi=?)",
-        "nop_don": "SELECT COUNT(DISTINCT d.MaHV) FROM DONXIN d JOIN HOCVIEN h ON h.MaHV=d.MaHV WHERE d.NgayNop BETWEEN ? AND ? AND (? IS NULL OR h.DonVi=?)",
-        "ket_nap": "SELECT COUNT(DISTINCT q.MaHV) FROM QUYETDINH q JOIN HOCVIEN h ON h.MaHV=q.MaHV WHERE q.Loai=N'Kết nạp' AND q.NgayQD BETWEEN ? AND ? AND (? IS NULL OR h.DonVi=?)",
-        "chinh_thuc": "SELECT COUNT(DISTINCT q.MaHV) FROM QUYETDINH q JOIN HOCVIEN h ON h.MaHV=q.MaHV WHERE q.Loai=N'Chính thức' AND q.NgayQD BETWEEN ? AND ? AND (? IS NULL OR h.DonVi=?)",
-    }.items():
-        stats[name] = cursor.execute(query, *params).fetchval()
-    target = cursor.execute(
-        "SELECT COALESCE(SUM(ChiTieuKetNap),0) FROM KEHOACHPTD "
-        "WHERE TrangThaiDuyet=3 AND (? IS NULL OR DonVi=?) "
-        "AND TRY_CONVERT(date,LEFT(NamHoc,4)+'-09-01')<=? "
-        "AND TRY_CONVERT(date,RIGHT(NamHoc,4)+'-08-31')>=?",
-        unit,
-        unit,
-        end,
-        start,
-    ).fetchval()
-    stats["chi_tieu_ket_nap"] = target
-    cursor.execute(
-        "INSERT BAOCAOPTD(TuNgay,DenNgay,DonVi,NoiDung,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?)",
-        start,
-        end,
-        unit,
-        json.dumps(stats, ensure_ascii=False),
-        user["TenDangNhap"],
-    )
-    report_id = cursor.fetchone()[0]
-    audit(cursor, user, "3.7", "BAOCAOPTD", str(report_id))
-    return {"ok": True, "report_id": report_id, "stats": stats}
 
 
 def perform_student(
@@ -577,6 +327,8 @@ def perform_student(
         )
         academic = value(data, "XepLoaiHT")
         training = value(data, "XepLoaiRL")
+        if training not in REVIEW_RANK or len(academic) > 30:
+            fail("Xếp loại học tập hoặc rèn luyện không hợp lệ")
         discipline_until = as_date(data, "KyLuatDen", False)
         values = (
             score,
@@ -631,287 +383,10 @@ def perform_student(
                 student,
                 value(data, "SoGiay"),
                 as_date(data, "NgayCap"),
-                attachment(data, student),
+                None,
                 actor,
             ],
         )
-    elif code == "1.5":
-        need(cursor, "GIAYCNBD", student, "bồi dưỡng")
-        insert(
-            cursor,
-            "DONXIN",
-            ["MaHV", "NgayNop", "NoiDung", "TepDinhKem", "NguoiTao"],
-            [
-                student,
-                as_date(data, "NgayNop"),
-                value(data, "NoiDung"),
-                attachment(data, student),
-                actor,
-            ],
-        )
-    elif code == "1.6":
-        need(cursor, "DONXIN", student, "đơn xin vào Đảng")
-        relatives = as_list(data, "ThanNhan", "Thân nhân")
-        save_biodata(cursor, student, as_date(data, "NgayNop"), data, relatives, actor)
-    elif code == "1.7":
-        need(cursor, "DONXIN", student, "đơn xin vào Đảng")
-        insert(
-            cursor,
-            "NQGIOITHIEUDOAN",
-            ["MaHV", "SoNQ", "NgayNQ", "TepDinhKem", "NguoiTao"],
-            [
-                student,
-                value(data, "SoNQ"),
-                as_date(data, "NgayNQ"),
-                attachment(data, student, True),
-                actor,
-            ],
-        )
-    elif code == "1.8":
-        need(cursor, "NQGIOITHIEUDOAN", student, "nghị quyết giới thiệu của Đoàn")
-        need(cursor, "LYLICH", student, "lý lịch")
-        day = as_date(data, "NgayGT")
-        same_unit_official(cursor, person, value(data, "MaDV"), day)
-        insert(
-            cursor,
-            "GIAYGT",
-            ["MaHV", "MaDV", "NgayGT", "TepDinhKem", "NguoiTao"],
-            [student, value(data, "MaDV"), day, attachment(data, student, True), actor],
-        )
-    elif code == "2.1":
-        need(cursor, "GIAYGT", student, "giấy giới thiệu")
-        details = as_list(data, "ChiTietXacMinh", "Chi tiết xác minh")
-        cursor.execute(
-            "INSERT PHIEUXACMINH(MaHV,SoPhieu,NgayLap,KetQua,TepDinhKem,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
-            student,
-            value(data, "SoPhieu"),
-            as_date(data, "NgayLap"),
-            value(data, "KetQua"),
-            attachment(data, student),
-            actor,
-        )
-        verification_id = cursor.fetchone()[0]
-        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
-        try:
-            for detail in details:
-                if not isinstance(detail, dict):
-                    fail("Mỗi chi tiết xác minh phải là một đối tượng JSON")
-                relative_id = detail.get("ThanNhanId")
-                if relative_id is not None:
-                    try:
-                        relative_id = int(relative_id)
-                    except (TypeError, ValueError):
-                        fail("Mã thân nhân không hợp lệ")
-                    if not cursor.execute(
-                        "SELECT 1 FROM CT_LYLICH r JOIN LYLICH l ON l.Id=r.LyLichId WHERE r.Id=? AND l.MaHV=?",
-                        relative_id,
-                        student,
-                    ).fetchone():
-                        fail("Thân nhân không thuộc lý lịch học viên")
-                cursor.execute(
-                    f"INSERT CT_PHIEUXACMINH(PhieuId,ThanNhanId,NoiDung,KetQua) VALUES(?,?,{ENCRYPT},?)",
-                    verification_id,
-                    relative_id,
-                    value(detail, "NoiDung"),
-                    student,
-                    value(detail, "KetQua"),
-                )
-        finally:
-            cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
-    elif code == "2.2":
-        need(cursor, "PHIEUXACMINH", student, "phiếu thẩm tra")
-        verification = row(
-            cursor, "SELECT NgayLap FROM PHIEUXACMINH WHERE MaHV=?", student
-        )
-        if as_date(data, "NgayThamTra") < date.fromisoformat(verification["NgayLap"]):
-            fail("Ngày kết luận không thể trước ngày lập phiếu xác minh")
-        cursor.execute(
-            "UPDATE LYLICH SET KetLuanThamTra=?, NgayThamTra=? WHERE MaHV=?",
-            value(data, "KetLuan"),
-            as_date(data, "NgayThamTra"),
-            student,
-        )
-    elif code == "2.3":
-        bio = row(cursor, "SELECT NgayThamTra FROM LYLICH WHERE MaHV=?", student)
-        if not bio or not bio["NgayThamTra"]:
-            fail("Cần kết luận thẩm tra lý lịch trước")
-        insert(
-            cursor,
-            "TONGHOPYKIEN",
-            ["MaHV", "NgayLap", "YKienDoan", "YKienCuTru", "KetLuan", "NguoiTao"],
-            [
-                student,
-                as_date(data, "NgayLap"),
-                value(data, "YKienDoan"),
-                value(data, "YKienCuTru"),
-                value(data, "KetLuan", False),
-                actor,
-            ],
-        )
-    elif code == "2.4":
-        for table, label in [
-            ("GIAYCNBD", "giấy chứng nhận"),
-            ("DONXIN", "đơn xin"),
-            ("LYLICH", "lý lịch"),
-            ("NQGIOITHIEUDOAN", "nghị quyết Đoàn"),
-            ("GIAYGT", "giấy giới thiệu"),
-            ("PHIEUXACMINH", "phiếu thẩm tra"),
-            ("TONGHOPYKIEN", "tổng hợp ý kiến"),
-        ]:
-            need(cursor, table, student, label)
-        bio = row(cursor, "SELECT NgayThamTra FROM LYLICH WHERE MaHV=?", student)
-        if not bio["NgayThamTra"]:
-            fail("Cần kết luận thẩm tra lý lịch trước")
-        insert_resolution(cursor, "NQKETNAP", student, data, actor)
-    elif code == "2.5":
-        need(cursor, "NQKETNAP", student, "nghị quyết chi bộ kết nạp")
-        appraisal_day = as_date(data, "NgayThamDinh")
-        appraisal_result = value(data, "KetQua")
-        if appraisal_result not in ("Đạt", "Bổ sung"):
-            fail("Kết quả thẩm định không hợp lệ")
-        branch = row(cursor, "SELECT NgayHop FROM NQKETNAP WHERE MaHV=?", student)
-        if appraisal_day < date.fromisoformat(branch["NgayHop"]):
-            fail("Ngày thẩm định không thể trước nghị quyết chi bộ")
-        prior = row(
-            cursor, "SELECT Id,NgayThamDinh,KetQua FROM THAMDINH WHERE MaHV=?", student
-        )
-        if prior and (
-            prior["KetQua"] != "Bổ sung"
-            or appraisal_day < date.fromisoformat(prior["NgayThamDinh"])
-        ):
-            fail("Chỉ được thẩm định lại hồ sơ cần bổ sung, theo thứ tự ngày")
-        fields = ["MaHV", "NgayThamDinh", "KetQua", "GhiChu", "NguoiTao"]
-        values = [
-            student,
-            appraisal_day,
-            appraisal_result,
-            value(data, "GhiChu", False),
-            actor,
-        ]
-        if prior:
-            cursor.execute(
-                "UPDATE THAMDINH SET NgayThamDinh=?,KetQua=?,GhiChu=?,NguoiTao=? WHERE Id=?",
-                *values[1:],
-                prior["Id"],
-            )
-        else:
-            insert(cursor, "THAMDINH", fields, values)
-        insert(cursor, "LICHSUTHAMDINH", fields, values)
-    elif code == "2.6":
-        appraisal = row(
-            cursor, "SELECT KetQua,NgayThamDinh FROM THAMDINH WHERE MaHV=?", student
-        )
-        if not appraisal or appraisal["KetQua"] != "Đạt":
-            fail("Hồ sơ cần được thẩm định đạt trước")
-        if as_date(data, "NgayHop") < date.fromisoformat(appraisal["NgayThamDinh"]):
-            fail("Ngày nghị quyết đảng ủy không thể trước ngày thẩm định")
-        insert_resolution(cursor, "NQDANGUYKN", student, data, actor)
-    elif code == "2.7":
-        return save_decision(cursor, student, data, actor, False)
-    elif code == "2.8":
-        decision = row(
-            cursor,
-            "SELECT NgayQD FROM QUYETDINH WHERE MaHV=? AND Loai=N'Kết nạp'",
-            student,
-        )
-        if not decision:
-            fail("Cần quyết định kết nạp trước")
-        day = as_date(data, "NgayLe")
-        if day < date.fromisoformat(decision["NgayQD"]):
-            fail("Ngày lễ không thể trước ngày quyết định")
-        sponsor = value(data, "MaDVGiupDo")
-        same_unit_official(cursor, person, sponsor, day, require_year=False)
-        insert(
-            cursor,
-            "LEKETNAP",
-            ["MaHV", "NgayLe", "MaDVGiupDo", "NguoiTao"],
-            [student, day, sponsor, actor],
-        )
-        cursor.execute(
-            "INSERT DANGVIEN(MaDV,MaHV,HoTen,DonVi,TrangThai) VALUES(?,?,?,?,N'Dự bị')",
-            "DV-" + student,
-            student,
-            person["HoTen"],
-            person["DonVi"],
-        )
-    elif code == "3.1":
-        ceremony = row(cursor, "SELECT NgayLe FROM LEKETNAP WHERE MaHV=?", student)
-        if not ceremony or as_date(data, "NgayNop") < add_months(
-            date.fromisoformat(ceremony["NgayLe"]), 12
-        ):
-            fail("Chưa đủ 12 tháng dự bị tính từ ngày lễ kết nạp")
-        insert(
-            cursor,
-            "BANTUKD",
-            ["MaHV", "NgayNop", "NoiDung", "TepDinhKem", "NguoiTao"],
-            [
-                student,
-                as_date(data, "NgayNop"),
-                value(data, "NoiDung"),
-                attachment(data, student),
-                actor,
-            ],
-        )
-    elif code == "3.2":
-        need(cursor, "BANTUKD", student, "bản tự kiểm điểm")
-        ceremony = row(cursor, "SELECT MaDVGiupDo FROM LEKETNAP WHERE MaHV=?", student)
-        if value(data, "MaDV") != ceremony["MaDVGiupDo"]:
-            fail("Bản nhận xét phải do đảng viên được phân công giúp đỡ")
-        insert(
-            cursor,
-            "BANNHANXET",
-            ["MaHV", "MaDV", "NgayLap", "UuDiem", "KhuyetDiem", "DeNghi", "NguoiTao"],
-            [
-                student,
-                value(data, "MaDV"),
-                as_date(data, "NgayLap"),
-                value(data, "UuDiem"),
-                value(data, "KhuyetDiem"),
-                value(data, "DeNghi"),
-                actor,
-            ],
-        )
-    elif code == "3.3":
-        need(cursor, "BANTUKD", student, "bản tự kiểm điểm")
-        insert(
-            cursor,
-            "TONGHOPYKIENDB",
-            ["MaHV", "NgayLap", "YKienDoan", "YKienCuTru", "NguoiTao"],
-            [
-                student,
-                as_date(data, "NgayLap"),
-                value(data, "YKienDoan"),
-                value(data, "YKienCuTru"),
-                actor,
-            ],
-        )
-    elif code == "3.4":
-        need(cursor, "BANNHANXET", student, "bản nhận xét")
-        need(cursor, "TONGHOPYKIENDB", student, "tổng hợp ý kiến dự bị")
-        ceremony = row(cursor, "SELECT NgayLe FROM LEKETNAP WHERE MaHV=?", student)
-        provisional_end = add_months(date.fromisoformat(ceremony["NgayLe"]), 12)
-        meeting_day = as_date(data, "NgayHop")
-        if meeting_day < provisional_end:
-            fail("Chi bộ chỉ xét sau khi đủ 12 tháng dự bị")
-        insert_resolution(cursor, "NQCHINHTHUC", student, data, actor)
-        days = business_days(cursor, provisional_end, meeting_day)
-        return {
-            "ok": True,
-            "student": student,
-            "business_days": days,
-            "late": days > 30,
-        }
-    elif code == "3.5":
-        need(cursor, "NQCHINHTHUC", student, "nghị quyết chi bộ chính thức")
-        if as_date(data, "NgayHop") < date.fromisoformat(
-            row(cursor, "SELECT NgayHop FROM NQCHINHTHUC WHERE MaHV=?", student)[
-                "NgayHop"
-            ]
-        ):
-            fail("Ngày nghị quyết đảng ủy không thể trước nghị quyết chi bộ")
-        insert_resolution(cursor, "NQDANGUYCT", student, data, actor)
-    elif code == "3.6":
-        return save_decision(cursor, student, data, actor, True)
     else:
-        fail("Chức năng chưa được triển khai", 501)
+        fail("Chức năng không tồn tại", 404)
     return None

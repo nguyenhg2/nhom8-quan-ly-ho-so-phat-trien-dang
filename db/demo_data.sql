@@ -46,13 +46,6 @@ INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy,KhenTh
 
 UPDATE KETQUAHTRL SET KyLuatDen=DATEADD(DAY,30,CONVERT(date,GETDATE())) WHERE MaHV=N'202501205';
 
-INSERT DANGVIEN(MaDV,HoTen,DonVi,NgayChinhThuc,NgayBatDauCungHoc) VALUES(N'DV001',N'Nguyễn Văn Thành',N'Đại đội 159, Tiểu đoàn 1',N'2022-06-15',N'2022-09-01');
-INSERT DANGVIEN(MaDV,HoTen,DonVi,NgayChinhThuc,NgayBatDauCungHoc) VALUES(N'DV002',N'Trần Đức Cường',N'Đại đội 258, Tiểu đoàn 2',N'2021-07-21',N'2022-01-10');
-INSERT DANGVIEN(MaDV,HoTen,DonVi,NgayChinhThuc,NgayBatDauCungHoc) VALUES(N'DV003',N'Lê Quang Huy',N'Đại đội 360, Tiểu đoàn 3',N'2022-03-12',N'2022-08-01');
-INSERT DANGVIEN(MaDV,HoTen,DonVi,NgayChinhThuc,NgayBatDauCungHoc) VALUES(N'DV004',N'Phạm Xuân Bắc',N'Đại đội 159, Tiểu đoàn 1',N'2020-11-09',N'2021-02-01');
-INSERT DANGVIEN(MaDV,HoTen,DonVi,NgayChinhThuc,NgayBatDauCungHoc) VALUES(N'DV005',N'Bùi Việt Anh',N'Đại đội 458, Tiểu đoàn 4',N'2021-05-23',N'2022-09-01');
-INSERT DANGVIEN(MaDV,HoTen,DonVi,NgayChinhThuc,NgayBatDauCungHoc) VALUES(N'DV006',N'Đỗ Minh Tùng',N'Hệ 3',N'2022-08-17',N'2023-01-01');
-
 INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) VALUES(N'canbo1',N'scrypt$16384$8$1$2f4fcf802deaeccc114c3cc2c861e3ae$83289dc98bbc398bb890f1a555ec2fe6b3c811f83b570470026986591f19e503a1d611efbb668df6ed4e86aa3883698bf3b50f2cccfd7db9d86869e43484f6fe',N'canbo',N'Nguyễn Văn Hòa',N'Đại đội 159, Tiểu đoàn 1',NULL);
 INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) VALUES(N'chiuy1',N'scrypt$16384$8$1$f1442853ed9940241bfbc689a239eb45$c4750f77ec628f8ffaed0180917c6af2fbc960250ed830994bd7a43be95deaf467a1f23421bb242912bc6e1bb7da83085142cf3b28b68548cff0fe46e163e476',N'chiuy',N'Trần Minh Đức',N'Đại đội 159, Tiểu đoàn 1',NULL);
 INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) VALUES(N'tochuc1',N'scrypt$16384$8$1$6193d2e3704fdad886018d4c25254dd9$081f11136661455cd4a19720ca61ed426288bf86fe07e21169cead1d178418b0ef4a06a0c327c2c7ff11dba218979744c321258ebe68aafa851c67782517a432',N'tochuc',N'Lê Quốc Thắng',NULL,NULL);
@@ -65,49 +58,21 @@ INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:1.1',N'Cập nhật kết quả h�
 INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:1.2',N'Lập danh sách nguồn');
 INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:1.3',N'Xét danh sách nguồn');
 INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:1.4',N'Ghi nhận giấy chứng nhận bồi dưỡng');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:1.5',N'Tiếp nhận đơn xin vào Đảng');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:1.6',N'Tiếp nhận lý lịch');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:1.7',N'Tiếp nhận nghị quyết giới thiệu của Đoàn');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:1.8',N'Ghi nhận giấy giới thiệu của đảng viên');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:2.1',N'Lập phiếu thẩm tra xác minh bổ sung');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:2.2',N'Kết luận thẩm tra lý lịch');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:2.3',N'Tổng hợp ý kiến người xin vào Đảng');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:2.4',N'Nghị quyết chi bộ đề nghị kết nạp');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:2.5',N'Thẩm định hồ sơ đề nghị kết nạp');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:2.6',N'Nghị quyết đảng ủy đề nghị kết nạp');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:2.7',N'Ghi nhận quyết định kết nạp');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:2.8',N'Ghi nhận lễ kết nạp');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:3.1',N'Tiếp nhận bản tự kiểm điểm');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:3.2',N'Bản nhận xét đảng viên dự bị');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:3.3',N'Tổng hợp ý kiến đảng viên dự bị');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:3.4',N'Nghị quyết chi bộ đề nghị chính thức');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:3.5',N'Nghị quyết đảng ủy đề nghị chính thức');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:3.6',N'Ghi nhận quyết định công nhận chính thức');
-INSERT QUYEN(MaQuyen,TenQuyen) VALUES(N'STEP:3.7',N'Lập báo cáo phát triển Đảng');
 
 INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'canbo',N'STEP:1.1');
 INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'canbo',N'STEP:1.2');
 INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:1.3');
 INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'canbo',N'STEP:1.4');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:1.5');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:1.6');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:1.7');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:1.8');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'tochuc',N'STEP:2.1');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'tochuc',N'STEP:2.2');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:2.3');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:2.4');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'tochuc',N'STEP:2.5');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'tochuc',N'STEP:2.6');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'tochuc',N'STEP:2.7');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:2.8');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:3.1');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:3.2');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:3.3');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'chiuy',N'STEP:3.4');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'tochuc',N'STEP:3.5');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'tochuc',N'STEP:3.6');
-INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(N'tochuc',N'STEP:3.7');
+
+INSERT KEHOACHPTD(TenKeHoach,NamHoc,DonVi,ChiTieuNguon,TrangThaiDuyet,NguoiTao) VALUES(N'Kế hoạch nguồn năm học 2026-2027',N'2026-2027',N'Đại đội 159, Tiểu đoàn 1',4,3,N'tochuc1');
+
+INSERT DSNGUON(TenDot,DonVi,NamHoc,NgayLap,TrangThaiDuyet,NgayDuyet,NguoiTao) VALUES(N'Nguồn đã thông qua',N'Đại đội 159, Tiểu đoàn 1',N'2026-2027','2026-10-01',3,'2026-10-05',N'canbo1');
+
+INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(1,N'202301201');
+
+INSERT GIAYCNBD(MaHV,SoGiay,NgayCap,NguoiTao) VALUES(N'202301201',N'CN-2026-015','2026-11-15',N'canbo1');
+
+INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy) VALUES(N'202301210',N'2025-2026',2,8.8,N'Giỏi',N'Tốt',8);
 
 GO
 PRINT N'Demo database ready.';
