@@ -29,6 +29,12 @@ def insert(table: str, columns: tuple[str, ...], rows: list[tuple]) -> str:
     )
 
 
+def demo_hash(username: str) -> str:
+    # Public demo accounts use reproducible salts; changing a password uses a fresh random salt.
+    salt = hashlib.sha256(f"nhom8-demo:{username}".encode()).digest()[:16]
+    return password_hash("Demo@12345", salt)
+
+
 def build() -> tuple[str, str]:
     parts = [
         "-- Synthetic local demo only. Run with sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_PhatTrienDang_Nhom8 -i db\\install_demo.sql",
@@ -129,7 +135,7 @@ def build() -> tuple[str, str]:
             "NGUOIDUNG",
             ("TenDangNhap", "MatKhauHash", "MaNhom", "HoTen", "PhamViDonVi", "MaHV"),
             [
-                (name, password_hash("Demo@12345"), role, label, unit, student)
+                (name, demo_hash(name), role, label, unit, student)
                 for name, role, label, unit, student in accounts
             ],
         ),
