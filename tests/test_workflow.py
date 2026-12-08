@@ -1419,6 +1419,10 @@ def test_bulk_student_import(clients):
         ok(post(canbo, "/api/students/bulk", {"rows": rows[:1]}))["errors"][0]["row"]
         == 1
     )
+    for path in ("/api/students/bulk", "/api/results/bulk"):
+        malformed = ok(post(canbo, path, {"rows": [42]}))
+        assert malformed["saved"] == 0
+        assert [error["row"] for error in malformed["errors"]] == [1]
 
 
 def test_bad_login_locks_account(clients):

@@ -331,98 +331,91 @@ def alert_rows(cursor, user: dict) -> list[dict]:
     """Calculate live deadlines; the UI never treats reminders as decisions."""
     today = date.today()
     records = []
+    scoped = user["MaNhom"] == "chiuy"
+    params = [user["PhamViDonVi"]] if scoped else []
     missing = all_rows(
         cursor.execute(
             "SELECT DISTINCT h.MaHV,h.HoTen,h.DonVi FROM HOCVIEN h "
             "JOIN CT_DSNGUON c ON c.MaHV=h.MaHV JOIN DSNGUON d ON d.Id=c.DsNguonId AND d.TrangThaiDuyet=3 "
             "LEFT JOIN LYLICH l ON l.MaHV=h.MaHV WHERE l.Id IS NULL"
+            + (" AND h.DonVi=?" if scoped else ""),
+            *params,
         )
     )
     for item in missing:
-        if user["MaNhom"] != "chiuy" or item["DonVi"] == user["PhamViDonVi"]:
-            records.append(
-                {
-                    **item,
-                    "Loai": "THIEU_HS",
-                    "NoiDung": "Thiếu lý lịch",
-                    "SoNgayCon": "—",
-                    "MucDo": 2,
-                }
-            )
+        records.append(
+            {
+                **item,
+                "Loai": "THIEU_HS",
+                "NoiDung": "Thiếu lý lịch",
+                "SoNgayCon": "—",
+                "MucDo": 2,
+            }
+        )
     deviations = all_rows(
         cursor.execute(
             "SELECT MaHV,HoTen,DonVi,CongDoan,DoLech,MucDo FROM V_LECH_KEHOACH WHERE MucDo>=2"
+            + (" AND DonVi=?" if scoped else ""),
+            *params,
         )
     )
     for item in deviations:
-        if user["MaNhom"] != "chiuy" or item["DonVi"] == user["PhamViDonVi"]:
-            records.append(
-                {
-                    **{key: item[key] for key in ("MaHV", "HoTen", "DonVi")},
-                    "Loai": "LECH_KH",
-                    "NoiDung": f"{item['CongDoan']} lệch kế hoạch",
-                    "SoNgayCon": f"-{item['DoLech']} ngày",
-                    "MucDo": item["MucDo"],
-                }
-            )
-    query = "SELECT h.MaHV,h.HoTen,h.DonVi,k.NgayHop AS NghiQuyet,qd.NgayQD AS NgayQuyetDinh FROM HOCVIEN h JOIN NQKETNAP k ON k.MaHV=h.MaHV LEFT JOIN QUYETDINH qd ON qd.MaHV=h.MaHV AND qd.Loai=N'Kết nạp'"
-    for item in all_rows(cursor.execute(query)):
-        if user["MaNhom"] == "chiuy" and item["DonVi"] != user["PhamViDonVi"]:
-            continue
-        if item["NgayQuyetDinh"]:
-            continue
-        days = business_days(cursor, date.fromisoformat(item["NghiQuyet"]), today)
-        remaining = 60 - days
-        if remaining <= 10:
-            records.append(
-                {
-                    "MaHV": item["MaHV"],
-                    "HoTen": item["HoTen"],
-                    "DonVi": item["DonVi"],
-                    "Loai": "Quyết định kết nạp",
-                    "SoNgayCon": remaining,
-                    "MucDo": 3 if remaining < 0 else 2,
-                }
-            )
-    query = "SELECT h.MaHV,h.HoTen,h.DonVi,l.NgayLe,n.NgayHop FROM HOCVIEN h JOIN LEKETNAP l ON l.MaHV=h.MaHV LEFT JOIN NQCHINHTHUC n ON n.MaHV=h.MaHV"
-    for item in all_rows(cursor.execute(query)):
-        if user["MaNhom"] == "chiuy" and item["DonVi"] != user["PhamViDonVi"]:
-            continue
-        if item["NgayHop"]:
-            continue
-        end = add_months(date.fromisoformat(item["NgayLe"]), 12)
-        days = business_days(cursor, end, today)
-        remaining = 30 - days
-        if today >= end and remaining <= 10:
-            records.append(
-                {
-                    "MaHV": item["MaHV"],
-                    "HoTen": item["HoTen"],
-                    "DonVi": item["DonVi"],
-                    "Loai": "Chi bộ xét chính thức",
-                    "SoNgayCon": remaining,
-                    "MucDo": 3 if remaining < 0 else 2,
-                }
-            )
-    query = "SELECT h.MaHV,h.HoTen,h.DonVi,n.NgayHop,qd.NgayQD FROM HOCVIEN h JOIN NQCHINHTHUC n ON n.MaHV=h.MaHV LEFT JOIN QUYETDINH qd ON qd.MaHV=h.MaHV AND qd.Loai=N'Chính thức'"
-    for item in all_rows(cursor.execute(query)):
-        if user["MaNhom"] == "chiuy" and item["DonVi"] != user["PhamViDonVi"]:
-            continue
-        if item["NgayQD"]:
-            continue
-        days = business_days(cursor, date.fromisoformat(item["NgayHop"]), today)
-        remaining = 30 - days
-        if remaining <= 10:
-            records.append(
-                {
-                    "MaHV": item["MaHV"],
-                    "HoTen": item["HoTen"],
-                    "DonVi": item["DonVi"],
-                    "Loai": "Quyết định chính thức",
-                    "SoNgayCon": remaining,
-                    "MucDo": 3 if remaining < 0 else 2,
-                }
-            )
+        records.append(
+            {
+                **{key: item[key] for key in ("MaHV", "HoTen", "DonVi")},
+                "Loai": "LECH_KH",
+                "NoiDung": f"{item['CongDoan']} lệch kế hoạch",
+                "SoNgayCon": f"-{item['DoLech']} ngày",
+                "MucDo": item["MucDo"],
+            }
+        )
+    deadlines = (
+        (
+            "Quyết định kết nạp",
+            60,
+            False,
+            "SELECT h.MaHV,h.HoTen,h.DonVi,k.NgayHop AS StartDay,qd.NgayQD AS DoneDay "
+            "FROM HOCVIEN h JOIN NQKETNAP k ON k.MaHV=h.MaHV "
+            "LEFT JOIN QUYETDINH qd ON qd.MaHV=h.MaHV AND qd.Loai=N'Kết nạp'",
+        ),
+        (
+            "Chi bộ xét chính thức",
+            30,
+            True,
+            "SELECT h.MaHV,h.HoTen,h.DonVi,l.NgayLe AS StartDay,n.NgayHop AS DoneDay "
+            "FROM HOCVIEN h JOIN LEKETNAP l ON l.MaHV=h.MaHV "
+            "LEFT JOIN NQCHINHTHUC n ON n.MaHV=h.MaHV",
+        ),
+        (
+            "Quyết định chính thức",
+            30,
+            False,
+            "SELECT h.MaHV,h.HoTen,h.DonVi,n.NgayHop AS StartDay,qd.NgayQD AS DoneDay "
+            "FROM HOCVIEN h JOIN NQCHINHTHUC n ON n.MaHV=h.MaHV "
+            "LEFT JOIN QUYETDINH qd ON qd.MaHV=h.MaHV AND qd.Loai=N'Chính thức'",
+        ),
+    )
+    for label, limit, probation, query in deadlines:
+        for item in all_rows(
+            cursor.execute(query + (" WHERE h.DonVi=?" if scoped else ""), *params)
+        ):
+            if item["DoneDay"]:
+                continue
+            start = date.fromisoformat(item["StartDay"])
+            if probation:
+                start = add_months(start, 12)
+                if today < start:
+                    continue
+            remaining = limit - business_days(cursor, start, today)
+            if remaining <= 10:
+                records.append(
+                    {
+                        **{key: item[key] for key in ("MaHV", "HoTen", "DonVi")},
+                        "Loai": label,
+                        "SoNgayCon": remaining,
+                        "MucDo": 3 if remaining < 0 else 2,
+                    }
+                )
     return sorted(records, key=lambda record: (-record["MucDo"], record["MaHV"]))
 
 

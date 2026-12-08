@@ -523,11 +523,8 @@ def perform_student(
     if code == "1.1":
         try:
             score = float(value(data, "DiemTB"))
-            command_score = (
-                float(value(data, "DiemChiHuy", False))
-                if value(data, "DiemChiHuy", False) is not None
-                else None
-            )
+            command_score = value(data, "DiemChiHuy", False)
+            command_score = float(command_score) if command_score is not None else None
         except (TypeError, ValueError):
             fail("Điểm phải là số")
         if (
@@ -751,49 +748,30 @@ def perform_student(
             or appraisal_day < date.fromisoformat(prior["NgayThamDinh"])
         ):
             fail("Chỉ được thẩm định lại hồ sơ cần bổ sung, theo thứ tự ngày")
+        fields = ["MaHV", "NgayThamDinh", "KetQua", "GhiChu", "NguoiTao"]
+        values = [
+            student,
+            appraisal_day,
+            appraisal_result,
+            value(data, "GhiChu", False),
+            actor,
+        ]
         if prior:
             cursor.execute(
                 "UPDATE THAMDINH SET NgayThamDinh=?,KetQua=?,GhiChu=?,NguoiTao=? WHERE Id=?",
-                appraisal_day,
-                appraisal_result,
-                value(data, "GhiChu", False),
-                actor,
+                *values[1:],
                 prior["Id"],
             )
         else:
-            insert(
-                cursor,
-                "THAMDINH",
-                ["MaHV", "NgayThamDinh", "KetQua", "GhiChu", "NguoiTao"],
-                [
-                    student,
-                    appraisal_day,
-                    appraisal_result,
-                    value(data, "GhiChu", False),
-                    actor,
-                ],
-            )
-        insert(
-            cursor,
-            "LICHSUTHAMDINH",
-            ["MaHV", "NgayThamDinh", "KetQua", "GhiChu", "NguoiTao"],
-            [
-                student,
-                appraisal_day,
-                appraisal_result,
-                value(data, "GhiChu", False),
-                actor,
-            ],
-        )
+            insert(cursor, "THAMDINH", fields, values)
+        insert(cursor, "LICHSUTHAMDINH", fields, values)
     elif code == "2.6":
-        appraisal = row(cursor, "SELECT KetQua FROM THAMDINH WHERE MaHV=?", student)
+        appraisal = row(
+            cursor, "SELECT KetQua,NgayThamDinh FROM THAMDINH WHERE MaHV=?", student
+        )
         if not appraisal or appraisal["KetQua"] != "Đạt":
             fail("Hồ sơ cần được thẩm định đạt trước")
-        if as_date(data, "NgayHop") < date.fromisoformat(
-            row(cursor, "SELECT NgayThamDinh FROM THAMDINH WHERE MaHV=?", student)[
-                "NgayThamDinh"
-            ]
-        ):
+        if as_date(data, "NgayHop") < date.fromisoformat(appraisal["NgayThamDinh"]):
             fail("Ngày nghị quyết đảng ủy không thể trước ngày thẩm định")
         insert_resolution(cursor, "NQDANGUYKN", student, data, actor)
     elif code == "2.7":
@@ -879,16 +857,12 @@ def perform_student(
         need(cursor, "BANNHANXET", student, "bản nhận xét")
         need(cursor, "TONGHOPYKIENDB", student, "tổng hợp ý kiến dự bị")
         ceremony = row(cursor, "SELECT NgayLe FROM LEKETNAP WHERE MaHV=?", student)
-        if as_date(data, "NgayHop") < add_months(
-            date.fromisoformat(ceremony["NgayLe"]), 12
-        ):
+        provisional_end = add_months(date.fromisoformat(ceremony["NgayLe"]), 12)
+        meeting_day = as_date(data, "NgayHop")
+        if meeting_day < provisional_end:
             fail("Chi bộ chỉ xét sau khi đủ 12 tháng dự bị")
         insert_resolution(cursor, "NQCHINHTHUC", student, data, actor)
-        days = business_days(
-            cursor,
-            add_months(date.fromisoformat(ceremony["NgayLe"]), 12),
-            as_date(data, "NgayHop"),
-        )
+        days = business_days(cursor, provisional_end, meeting_day)
         return {
             "ok": True,
             "student": student,

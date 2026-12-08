@@ -23,6 +23,16 @@ from .auth import csrf, role, session
 router = APIRouter()
 
 
+def submitted_codes(records: list) -> list[str]:
+    return sorted(
+        {
+            str(item.get("MaHV", "")).strip()
+            for item in records
+            if isinstance(item, dict)
+        }
+    )
+
+
 @router.get("/api/students")
 def students(q: str = "", user: dict = Depends(session)):
     query = "SELECT TOP 200 MaHV,HoTen,DonVi,Lop,KhoaHoc,TrangThai FROM HOCVIEN WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
@@ -71,6 +81,14 @@ def bulk_students(data: dict, user: dict = Depends(csrf)):
     prepared, errors, seen = [], [], set()
     with transaction() as connection:
         cursor = connection.cursor()
+        codes = submitted_codes(records) or [""]
+        existing = {
+            row[0]
+            for row in cursor.execute(
+                f"SELECT MaHV FROM HOCVIEN WITH (UPDLOCK,HOLDLOCK) WHERE MaHV IN ({','.join('?' for _ in codes)})",
+                *codes,
+            )
+        }
         for number, item in enumerate(records, 1):
             try:
                 if not isinstance(item, dict):
@@ -100,10 +118,7 @@ def bulk_students(data: dict, user: dict = Depends(csrf)):
                     or birthday
                     and birthday > date.today()
                     or code in seen
-                    or cursor.execute(
-                        "SELECT 1 FROM HOCVIEN WITH(UPDLOCK,HOLDLOCK) WHERE MaHV=?",
-                        code,
-                    ).fetchone()
+                    or code in existing
                 ):
                     raise ValueError
                 prepared.append(
@@ -275,6 +290,17 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
     prepared, errors, seen = [], [], set()
     with transaction() as connection:
         cursor = connection.cursor()
+        codes = submitted_codes(records) or [""]
+        allowed = {
+            row[0]: bool(row[1])
+            for row in cursor.execute(
+                "SELECT h.MaHV,c.MaHV FROM HOCVIEN h "
+                "LEFT JOIN HOSOKETTHUC c ON c.MaHV=h.MaHV "
+                f"WHERE h.DonVi=? AND h.MaHV IN ({','.join('?' for _ in codes)})",
+                user["PhamViDonVi"],
+                *codes,
+            )
+        }
         for number, item in enumerate(records, 1):
             try:
                 student = str(item["MaHV"]).strip()
@@ -304,14 +330,9 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                     or key in seen
                 ):
                     raise ValueError
-                person = one_row(
-                    cursor.execute("SELECT DonVi FROM HOCVIEN WHERE MaHV=?", student)
-                )
-                if not person or person["DonVi"] != user["PhamViDonVi"]:
+                if student not in allowed:
                     raise ValueError
-                if (discipline_text or discipline) and cursor.execute(
-                    "SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", student
-                ).fetchone():
+                if (discipline_text or discipline) and allowed[student]:
                     raise ValueError
                 prepared.append(
                     (
