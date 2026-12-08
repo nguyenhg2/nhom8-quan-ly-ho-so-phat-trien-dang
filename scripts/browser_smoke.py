@@ -26,6 +26,17 @@ def run():
         page.get_by_role("button", name="Đăng nhập").click()
         page.get_by_role("heading", name="Tổng quan điều hành").wait_for()
         page.screenshot(path=str(output / "desktop.png"), full_page=True)
+        page.locator(".nav-link[data-page=sources]").click()
+        page.get_by_role("heading", name="Danh sách nguồn").wait_for()
+        print_links = page.locator('a[href^="/api/source-lists/"][href$="/print"]')
+        assert print_links.count() > 0
+        with page.expect_popup() as popup:
+            print_links.first.click()
+        printed = popup.value
+        printed.get_by_role(
+            "heading", name="DANH SÁCH NGUỒN PHÁT TRIỂN ĐẢNG"
+        ).wait_for()
+        printed.close()
         page.locator(".nav-link[data-page=students]").click()
         page.get_by_role("heading", name="Danh mục học viên").wait_for()
         with page.expect_response(

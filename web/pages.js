@@ -809,11 +809,12 @@ async function renderSources() {
         esc(x.NamHoc),
         esc(x.MaHVList || "—"),
         pill(statusName[x.TrangThaiDuyet] || "Chờ xét"),
-        state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
-          ? `<button class="button small" data-action="approve-source:${x.Id}">Xét duyệt</button>`
-          : state.user.MaNhom === "canbo" && x.TrangThaiDuyet !== 3
-            ? `<button class="button small" data-action="edit-source:${x.Id}">Điều chỉnh</button><button class="button small" data-action="delete-source:${x.Id}">Xóa</button>`
-            : "",
+        `<a class="button small secondary" href="/api/source-lists/${x.Id}/print" target="_blank" rel="noopener">In danh sách</a>` +
+          (state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
+            ? `<button class="button small" data-action="approve-source:${x.Id}">Xét duyệt</button>`
+            : state.user.MaNhom === "canbo" && x.TrangThaiDuyet !== 3
+              ? `<button class="button small" data-action="edit-source:${x.Id}">Điều chỉnh</button><button class="button small" data-action="delete-source:${x.Id}">Xóa</button>`
+              : ""),
       ]),
     );
 }

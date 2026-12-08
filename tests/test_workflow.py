@@ -309,6 +309,15 @@ def test_complete_case_and_controls(clients):
             },
         )
     )["list_id"]
+    source_print = canbo.get(f"/api/source-lists/{source}/print")
+    assert source_print.status_code == 200
+    assert target in source_print.text and "Đợt thử" in source_print.text
+    assert source_print.headers["cache-control"] == "no-store"
+    assert chiuy.get(f"/api/source-lists/{source}/print").status_code == 200
+    assert tochuc.get(f"/api/source-lists/{source}/print").status_code == 200
+    assert hocvien.get(f"/api/source-lists/{source}/print").status_code == 403
+    assert admin.get(f"/api/source-lists/{source}/print").status_code == 403
+    assert canbo.get("/api/source-lists/999999/print").status_code == 404
     version = next(x for x in ok(canbo.get("/api/source-lists")) if x["Id"] == source)[
         "PhienBan"
     ]
@@ -1520,8 +1529,15 @@ def test_non_admission_retention(clients):
             "VALUES(N'Kiểm tra lưu trữ',N'2023-2024',7,0,N'Khá',3,N'test')"
         )
     admin = {"Id": admin_id}
-    assert any(item["MaHV"] == code for item in ok(canbo.get("/api/candidates?year=2023-2024"))["items"])
-    indicator = next(item for item in ok(canbo.get("/api/source-indicators")) if item["NamHoc"] == "2023-2024")
+    assert any(
+        item["MaHV"] == code
+        for item in ok(canbo.get("/api/candidates?year=2023-2024"))["items"]
+    )
+    indicator = next(
+        item
+        for item in ok(canbo.get("/api/source-indicators"))
+        if item["NamHoc"] == "2023-2024"
+    )
     assert indicator["SoDuDieuKien"] == 1
     closure = {
         "NgayKetThuc": date.today().isoformat(),
@@ -1529,8 +1545,15 @@ def test_non_admission_retention(clients):
     }
     assert post(canbo, f"/api/cases/{code}/non-admission", closure).status_code == 403
     ok(post(tochuc, f"/api/cases/{code}/non-admission", closure))
-    assert all(item["MaHV"] != code for item in ok(canbo.get("/api/candidates?year=2023-2024"))["items"])
-    indicator = next(item for item in ok(canbo.get("/api/source-indicators")) if item["NamHoc"] == "2023-2024")
+    assert all(
+        item["MaHV"] != code
+        for item in ok(canbo.get("/api/candidates?year=2023-2024"))["items"]
+    )
+    indicator = next(
+        item
+        for item in ok(canbo.get("/api/source-indicators"))
+        if item["NamHoc"] == "2023-2024"
+    )
     assert indicator["SoDuDieuKien"] == 0
     assert (
         next(x for x in ok(tochuc.get("/api/cases")) if x["MaHV"] == code)["TienTrinh"]

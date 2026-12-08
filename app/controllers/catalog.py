@@ -3,8 +3,10 @@
 from __future__ import annotations
 import re
 from datetime import date
+from html import escape
 import pyodbc
 from fastapi import APIRouter, Depends
+from fastapi.responses import HTMLResponse
 from ..repositories.biodata import ENCRYPT
 from ..repositories.database import all_rows, connect, one_row, transaction
 from ..services.workflow import (
@@ -413,6 +415,68 @@ def source_lists(user: dict = Depends(session)):
     query += " GROUP BY d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.TrangThaiDuyet,d.YKien,d.PhienBan ORDER BY d.Id DESC"
     with connect() as connection:
         return all_rows(connection.cursor().execute(query, *params))
+
+
+@router.get("/api/source-lists/{identity}/print", response_class=HTMLResponse)
+def print_source_list(identity: int, user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        source = one_row(
+            cursor.execute(
+                "SELECT TenDot,DonVi,NamHoc,NgayLap,NgayDuyet,TrangThaiDuyet,YKien "
+                "FROM DSNGUON WHERE Id=?",
+                identity,
+            )
+        )
+        if not source or (
+            user["MaNhom"] != "tochuc" and source["DonVi"] != user["PhamViDonVi"]
+        ):
+            fail("Không tìm thấy danh sách trong phạm vi được xem", 404)
+        students = all_rows(
+            cursor.execute(
+                "SELECT h.MaHV,h.HoTen,h.Lop FROM CT_DSNGUON c "
+                "JOIN HOCVIEN h ON h.MaHV=c.MaHV WHERE c.DsNguonId=? ORDER BY h.MaHV",
+                identity,
+            )
+        )
+        audit(cursor, user, "PRINT_DOC", "DSNGUON", str(identity))
+    status = {0: "Chờ xét", 2: "Yêu cầu điều chỉnh", 3: "Đã thông qua"}.get(
+        source["TrangThaiDuyet"], "Chờ xét"
+    )
+    rows = "".join(
+        f"<tr><td>{index}</td><td>{escape(item['MaHV'])}</td>"
+        f"<td>{escape(item['HoTen'])}</td><td>{escape(item['Lop'] or '')}</td></tr>"
+        for index, item in enumerate(students, 1)
+    )
+    note = f"<p>Ý kiến chi ủy: {escape(source['YKien'])}</p>" if source["YKien"] else ""
+    approved = (
+        f" · Ngày xét: {escape(str(source['NgayDuyet']))}"
+        if source["NgayDuyet"]
+        else ""
+    )
+    return HTMLResponse(
+        "<!doctype html><html lang='vi'><meta charset='utf-8'>"
+        "<title>Danh sách nguồn phát triển Đảng</title>"
+        "<style>body{font:16px Arial;max-width:900px;margin:36px auto;line-height:1.5}"
+        "h1{text-align:center;font-size:22px}table{width:100%;border-collapse:collapse}"
+        "th,td{border:1px solid #bbb;padding:8px;text-align:left}"
+        ".sign{display:flex;justify-content:space-between;margin-top:55px}"
+        "@media print{button{display:none}}</style><body>"
+        "<h1>DANH SÁCH NGUỒN PHÁT TRIỂN ĐẢNG</h1>"
+        f"<p>Đợt: {escape(source['TenDot'])} · Đơn vị: {escape(source['DonVi'])}"
+        f" · Năm học: {escape(source['NamHoc'])}</p>"
+        f"<p>Ngày lập: {escape(str(source['NgayLap']))} · Trạng thái: {status}{approved}</p>"
+        "<table><thead><tr><th>STT</th><th>Mã học viên</th><th>Họ tên</th><th>Lớp</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>{note}"
+        "<div class='sign'><span>Người lập<br><em>(Ký, ghi rõ họ tên)</em></span>"
+        "<span>Chi ủy<br><em>(Ký, ghi rõ họ tên)</em></span></div>"
+        "<p><button onclick='window.print()'>In danh sách</button></p></body></html>",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+        },
+    )
 
 
 @router.patch("/api/source-lists/{identity}")
