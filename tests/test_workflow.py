@@ -1515,13 +1515,23 @@ def test_non_admission_retention(clients):
         admin_id = cursor.execute(
             "SELECT Id FROM NGUOIDUNG WHERE TenDangNhap=N'admin'"
         ).fetchval()
+        cursor.execute(
+            "INSERT TIEUCHIXET(TenDot,NamHoc,DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu,TrangThaiDuyet,NguoiTao) "
+            "VALUES(N'Kiểm tra lưu trữ',N'2023-2024',7,0,N'Khá',3,N'test')"
+        )
     admin = {"Id": admin_id}
+    assert any(item["MaHV"] == code for item in ok(canbo.get("/api/candidates?year=2023-2024"))["items"])
+    indicator = next(item for item in ok(canbo.get("/api/source-indicators")) if item["NamHoc"] == "2023-2024")
+    assert indicator["SoDuDieuKien"] == 1
     closure = {
         "NgayKetThuc": date.today().isoformat(),
         "LyDo": "Không đạt điều kiện xét",
     }
     assert post(canbo, f"/api/cases/{code}/non-admission", closure).status_code == 403
     ok(post(tochuc, f"/api/cases/{code}/non-admission", closure))
+    assert all(item["MaHV"] != code for item in ok(canbo.get("/api/candidates?year=2023-2024"))["items"])
+    indicator = next(item for item in ok(canbo.get("/api/source-indicators")) if item["NamHoc"] == "2023-2024")
+    assert indicator["SoDuDieuKien"] == 0
     assert (
         next(x for x in ok(tochuc.get("/api/cases")) if x["MaHV"] == code)["TienTrinh"]
         == "Không kết nạp"

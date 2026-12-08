@@ -512,7 +512,9 @@ def candidates(year: str, user: dict = Depends(session)):
             cursor.execute(
                 "SELECT h.MaHV,h.HoTen,h.DonVi,k.DiemTB,k.DiemChiHuy,k.XepLoaiRL,k.KyLuatDen "
                 "FROM HOCVIEN h JOIN KETQUAHTRL k ON k.MaHV=h.MaHV "
-                "WHERE h.DonVi=? AND k.NamHoc=? AND k.HocKy=(SELECT MAX(k2.HocKy) FROM KETQUAHTRL k2 WHERE k2.MaHV=h.MaHV AND k2.NamHoc=k.NamHoc) "
+                "LEFT JOIN HOSOKETTHUC closed ON closed.MaHV=h.MaHV "
+                "WHERE closed.MaHV IS NULL AND h.DonVi=? AND k.NamHoc=? "
+                "AND k.HocKy=(SELECT MAX(k2.HocKy) FROM KETQUAHTRL k2 WHERE k2.MaHV=h.MaHV AND k2.NamHoc=k.NamHoc) "
                 "ORDER BY k.DiemTB DESC",
                 user["PhamViDonVi"],
                 year,
