@@ -418,6 +418,10 @@ def delete_result(identity: int, user: dict = Depends(csrf)):
         )
         if not result or result["DonVi"] != user["PhamViDonVi"]:
             fail("Không tìm thấy kết quả trong đơn vị", 404)
+        if cursor.execute(
+            "SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", result["MaHV"]
+        ).fetchone():
+            fail("Hồ sơ đã đóng; không thể xóa kết quả học tập", 409)
         if (
             cursor.execute(
                 "SELECT 1 FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId "

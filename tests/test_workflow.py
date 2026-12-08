@@ -1621,6 +1621,19 @@ def test_non_admission_retention(clients):
     }
     assert post(canbo, f"/api/cases/{code}/non-admission", closure).status_code == 403
     ok(post(tochuc, f"/api/cases/{code}/non-admission", closure))
+    assert (
+        next(x for x in ok(canbo.get("/api/cases")) if x["MaHV"] == code)["TienTrinh"]
+        == "Không kết nạp"
+    )
+    canbo_detail = ok(canbo.get(f"/api/cases/{code}"))
+    assert canbo_detail["status"] == "Không kết nạp"
+    assert canbo_detail["closure"] is None
+    closed_result = next(
+        x
+        for x in ok(canbo.get(f"/api/cases/{code}"))["results"]
+        if x["NamHoc"] == "2023-2024"
+    )
+    assert delete(canbo, f"/api/results/{closed_result['Id']}").status_code == 409
     assert all(
         item["MaHV"] != code
         for item in ok(canbo.get("/api/candidates?year=2023-2024"))["items"]

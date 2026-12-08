@@ -50,15 +50,12 @@ FILE_TABLES = {table for table, fields in CASE_FIELDS.items() if "TepDinhKem" in
 @router.get("/api/cases")
 def cases(q: str = "", user: dict = Depends(session)):
     role(user, "canbo", "chiuy", "tochuc", "hocvien")
-    if user["MaNhom"] == "canbo":
-        query = "SELECT TOP 200 MaHV,HoTen,DonVi,Lop,TienTrinh FROM V_TIENTRINH_HOSO WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
-    else:
-        query = (
-            "SELECT TOP 200 v.MaHV,v.HoTen,v.DonVi,v.Lop,"
-            "CASE WHEN k.MaHV IS NULL THEN v.TienTrinh ELSE N'Không kết nạp' END AS TienTrinh "
-            "FROM V_TIENTRINH_HOSO v LEFT JOIN HOSOKETTHUC k ON k.MaHV=v.MaHV "
-            "WHERE (v.MaHV LIKE ? OR v.HoTen LIKE ?)"
-        )
+    query = (
+        "SELECT TOP 200 v.MaHV,v.HoTen,v.DonVi,v.Lop,"
+        "CASE WHEN k.MaHV IS NULL THEN v.TienTrinh ELSE N'Không kết nạp' END AS TienTrinh "
+        "FROM V_TIENTRINH_HOSO v LEFT JOIN HOSOKETTHUC k ON k.MaHV=v.MaHV "
+        "WHERE (v.MaHV LIKE ? OR v.HoTen LIKE ?)"
+    )
     params: list = [f"%{q[:60]}%", f"%{q[:60]}%"]
     if user["MaNhom"] in ("canbo", "chiuy"):
         query += " AND DonVi=?"
@@ -66,7 +63,7 @@ def cases(q: str = "", user: dict = Depends(session)):
     if user["MaNhom"] == "hocvien":
         query += " AND v.MaHV=?"
         params.append(user["MaHV"])
-    query += " ORDER BY " + ("MaHV" if user["MaNhom"] == "canbo" else "v.MaHV")
+    query += " ORDER BY v.MaHV"
     with connect() as connection:
         return all_rows(connection.cursor().execute(query, *params))
 
@@ -210,7 +207,10 @@ def case_detail(code: str, user: dict = Depends(session)):
             if user["MaNhom"] != "canbo"
             else None
         )
-        if closure:
+        if (
+            closure
+            or cursor.execute("SELECT 1 FROM HOSOKETTHUC WHERE MaHV=?", code).fetchone()
+        ):
             status = "Không kết nạp"
     return {
         "student": person,
