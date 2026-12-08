@@ -25,6 +25,14 @@ sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_PhatTrienDang_Nhom8 -i db\instal
 
 Đổi `-S .` thành tên máy chủ SQL Server nếu cần; đặt `HTTT_SQL_SERVER` tương ứng trong `.env`. Muốn dùng tên CSDL khác, đổi `DatabaseName` trong lệnh và đặt `HTTT_DB_NAME` cùng giá trị. Bộ cài sẽ dừng nếu CSDL đã tồn tại, tránh ghi đè dữ liệu. Sau khi cài bằng SQL, ứng dụng nhận diện dữ liệu và migration đã có, không nhập lại bản mẫu từ Python. Tài khoản đăng nhập được liệt kê bên dưới, mật khẩu `Demo@12345`. Để tái xuất tệp sau khi thêm migration, chạy `.\.venv\Scripts\python.exe -m scripts.export_demo_sql` và đưa tệp SQL mới lên GitHub.
 
+Muốn dùng bộ dữ liệu giả lập đúng quy mô phụ lục báo cáo để đo tải, chạy **một lần trên CSDL demo vừa cài**:
+
+```powershell
+sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_PhatTrienDang_Nhom8 -i db\load_test_data.sql
+```
+
+Tệp SQL này nâng tổng số lên **3.000 học viên, 400 đảng viên, 18.000 kết quả học tập rèn luyện** cho ba năm học. Nó từ chối chạy trên CSDL đã có hồ sơ bổ sung để tránh trộn dữ liệu; dùng CSDL demo riêng khi đo tải.
+
 Để thêm bốn hồ sơ giả lập ở các giai đoạn nguồn, thẩm tra, dự bị và chính thức, chạy một lần sau khi ứng dụng khởi tạo CSDL:
 
 ```powershell

@@ -1,0 +1,51 @@
+-- Optional synthetic load-test dataset. Run only after install_demo.sql on a fresh demo database.
+-- sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_PTD_LoadTest -i db\load_test_data.sql
+USE [$(DatabaseName)];
+GO
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+IF (SELECT COUNT(*) FROM HOCVIEN)<>18
+ OR (SELECT COUNT(*) FROM DANGVIEN)<>6
+ OR (SELECT COUNT(*) FROM KETQUAHTRL)<>18
+ THROW 51021, N'Chỉ chạy tệp này một lần trên CSDL demo mới cài.', 1;
+
+BEGIN TRAN;
+WITH n AS (
+ SELECT 1 AS i UNION ALL SELECT i+1 FROM n WHERE i<2982
+)
+INSERT HOCVIEN(MaHV,HoTen,DonVi,Lop,KhoaHoc)
+SELECT N'HVL'+RIGHT(N'000000'+CONVERT(NVARCHAR(6),i),6),
+ N'Học viên giả lập '+CONVERT(NVARCHAR(6),i),
+ N'Đại đội '+CONVERT(NVARCHAR(1),(i-1)%3+1),
+ N'CNTT'+CONVERT(NVARCHAR(1),(i-1)%3+1),N'K59'
+FROM n OPTION (MAXRECURSION 0);
+
+WITH n AS (
+ SELECT 1 AS i UNION ALL SELECT i+1 FROM n WHERE i<394
+)
+INSERT DANGVIEN(MaDV,HoTen,DonVi,NgayChinhThuc,NgayBatDauCungHoc)
+SELECT N'DVL'+RIGHT(N'0000'+CONVERT(NVARCHAR(4),i),4),
+ N'Đảng viên giả lập '+CONVERT(NVARCHAR(4),i),
+ N'Đại đội '+CONVERT(NVARCHAR(1),(i-1)%3+1),
+ '2024-01-01','2024-01-01'
+FROM n OPTION (MAXRECURSION 0);
+
+INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy)
+SELECT h.MaHV,y.NamHoc,y.HocKy,v.Diem,
+ CASE WHEN v.Diem>=8 THEN N'Giỏi' ELSE N'Khá' END,
+ CASE WHEN v.Diem>=7 THEN N'Tốt' ELSE N'Khá' END,7.5
+FROM HOCVIEN h
+CROSS JOIN (VALUES
+ (N'2024-2025',1),(N'2024-2025',2),
+ (N'2025-2026',1),(N'2025-2026',2),
+ (N'2026-2027',1),(N'2026-2027',2)
+) y(NamHoc,HocKy)
+CROSS APPLY (SELECT CAST(6.0+((CHECKSUM(h.MaHV,y.NamHoc,y.HocKy)&2147483647)%351)/100.0 AS DECIMAL(4,2)) AS Diem) v
+WHERE NOT EXISTS (
+ SELECT 1 FROM KETQUAHTRL k WHERE k.MaHV=h.MaHV AND k.NamHoc=y.NamHoc AND k.HocKy=y.HocKy
+);
+COMMIT;
+SELECT (SELECT COUNT(*) FROM HOCVIEN) AS HocVien,
+ (SELECT COUNT(*) FROM DANGVIEN) AS DangVien,
+ (SELECT COUNT(*) FROM KETQUAHTRL) AS KetQuaHTRL;
+GO
