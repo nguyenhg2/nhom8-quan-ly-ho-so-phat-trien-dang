@@ -82,54 +82,26 @@ async function handleExtendedAction(action) {
     );
     return true;
   }
-  if (name === "bulk-students") {
+  if (name === "bulk-students" || name === "bulk-results") {
+    const students = name === "bulk-students";
     modal(
-      "Nhập học viên theo lô",
-      "CSV UTF-8, tối đa 1.000 dòng. Cột bắt buộc: MaHV, HoTen; có thể thêm DonVi, Lop, KhoaHoc, NgaySinh, Email. Chỉ nhập học viên thuộc đơn vị của bạn.",
-      [
-        {
-          name: "csv",
-          label: "Tệp CSV",
-          type: "file",
-          accept: ".csv,text/csv",
-        },
-      ],
+      students ? "Nhập học viên theo lô" : "Nhập kết quả học tập theo lô",
+      students
+        ? "CSV UTF-8, tối đa 1.000 dòng. Cột bắt buộc: MaHV, HoTen; có thể thêm DonVi, Lop, KhoaHoc, NgaySinh, Email. Chỉ nhập học viên thuộc đơn vị của bạn."
+        : "CSV UTF-8, tối đa 1.000 dòng. Cột: MaHV, NamHoc, HocKy, DiemTB, XepLoaiHT, XepLoaiRL; có thể thêm KyLuatDen, HinhThucKyLuat.",
+      [{ name: "csv", label: "Tệp CSV", type: "file", accept: ".csv,text/csv" }],
       "Nhập dữ liệu",
       async (values) => {
-        const rows = parseCsv(await values.csv.text(), ["MaHV", "HoTen"]);
-        const result = await api("/api/students/bulk", {
+        const rows = parseCsv(
+          await values.csv.text(),
+          students ? ["MaHV", "HoTen"] : undefined,
+        );
+        const result = await api(students ? "/api/students/bulk" : "/api/results/bulk", {
           method: "POST",
           body: JSON.stringify({ rows }),
         });
         return {
-          message: `Đã lưu ${result.saved} học viên${result.errors.length ? `; lỗi ở dòng ${result.errors.map((x) => x.row).join(", ")}` : ""}`,
-          warning: !!result.errors.length,
-        };
-      },
-    );
-    return true;
-  }
-  if (name === "bulk-results") {
-    modal(
-      "Nhập kết quả học tập theo lô",
-      "CSV UTF-8, tối đa 1.000 dòng. Cột: MaHV, NamHoc, HocKy, DiemTB, XepLoaiHT, XepLoaiRL; có thể thêm KyLuatDen, HinhThucKyLuat.",
-      [
-        {
-          name: "csv",
-          label: "Tệp CSV",
-          type: "file",
-          accept: ".csv,text/csv",
-        },
-      ],
-      "Nhập dữ liệu",
-      async (values) => {
-        const records = parseCsv(await values.csv.text());
-        const result = await api("/api/results/bulk", {
-          method: "POST",
-          body: JSON.stringify({ rows: records }),
-        });
-        return {
-          message: `Đã lưu ${result.saved} dòng${result.errors.length ? `; lỗi ở dòng ${result.errors.map((x) => x.row).join(", ")}` : ""}`,
+          message: `Đã lưu ${result.saved} ${students ? "học viên" : "dòng"}${result.errors.length ? `; lỗi ở dòng ${result.errors.map((x) => x.row).join(", ")}` : ""}`,
           warning: !!result.errors.length,
         };
       },

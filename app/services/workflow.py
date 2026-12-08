@@ -171,6 +171,48 @@ def insert_resolution(cursor, table: str, student: str, data: dict, actor: str):
     )
 
 
+def save_decision(cursor, student: str, data: dict, actor: str, official: bool):
+    branch_table = "NQCHINHTHUC" if official else "NQKETNAP"
+    committee_table = "NQDANGUYCT" if official else "NQDANGUYKN"
+    label = "chính thức" if official else "kết nạp"
+    need(cursor, committee_table, student, f"nghị quyết đảng ủy {label}")
+    day = as_date(data, "NgayQD")
+    branch = row(cursor, f"SELECT NgayHop FROM {branch_table} WHERE MaHV=?", student)
+    committee = row(
+        cursor, f"SELECT NgayHop FROM {committee_table} WHERE MaHV=?", student
+    )
+    if day < date.fromisoformat(branch["NgayHop"]):
+        fail("Ngày quyết định không thể trước nghị quyết chi bộ")
+    if day < date.fromisoformat(committee["NgayHop"]):
+        fail("Ngày quyết định không thể trước nghị quyết đảng ủy")
+    insert(
+        cursor,
+        "QUYETDINH",
+        ["MaHV", "Loai", "SoQD", "NgayQD", "TepDinhKem", "NguoiTao"],
+        [
+            student,
+            "Chính thức" if official else "Kết nạp",
+            value(data, "SoQD"),
+            day,
+            attachment(data, student, True),
+            actor,
+        ],
+    )
+    if official:
+        cursor.execute(
+            "UPDATE DANGVIEN SET TrangThai=N'Chính thức', NgayChinhThuc=? WHERE MaHV=?",
+            day,
+            student,
+        )
+    days = business_days(cursor, date.fromisoformat(branch["NgayHop"]), day)
+    return {
+        "ok": True,
+        "student": student,
+        "business_days": days,
+        "late": days > (30 if official else 60),
+    }
+
+
 def source_member(cursor, student: str):
     if not cursor.execute(
         "SELECT 1 FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId WHERE c.MaHV=? AND d.TrangThaiDuyet=3",
@@ -755,34 +797,7 @@ def perform_student(
             fail("Ngày nghị quyết đảng ủy không thể trước ngày thẩm định")
         insert_resolution(cursor, "NQDANGUYKN", student, data, actor)
     elif code == "2.7":
-        need(cursor, "NQDANGUYKN", student, "nghị quyết đảng ủy kết nạp")
-        day = as_date(data, "NgayQD")
-        branch = row(cursor, "SELECT NgayHop FROM NQKETNAP WHERE MaHV=?", student)
-        if day < date.fromisoformat(branch["NgayHop"]):
-            fail("Ngày quyết định không thể trước nghị quyết chi bộ")
-        committee = row(cursor, "SELECT NgayHop FROM NQDANGUYKN WHERE MaHV=?", student)
-        if day < date.fromisoformat(committee["NgayHop"]):
-            fail("Ngày quyết định không thể trước nghị quyết đảng ủy")
-        insert(
-            cursor,
-            "QUYETDINH",
-            ["MaHV", "Loai", "SoQD", "NgayQD", "TepDinhKem", "NguoiTao"],
-            [
-                student,
-                "Kết nạp",
-                value(data, "SoQD"),
-                day,
-                attachment(data, student, True),
-                actor,
-            ],
-        )
-        days = business_days(cursor, date.fromisoformat(branch["NgayHop"]), day)
-        return {
-            "ok": True,
-            "student": student,
-            "business_days": days,
-            "late": days > 60,
-        }
+        return save_decision(cursor, student, data, actor, False)
     elif code == "2.8":
         decision = row(
             cursor,
@@ -890,39 +905,7 @@ def perform_student(
             fail("Ngày nghị quyết đảng ủy không thể trước nghị quyết chi bộ")
         insert_resolution(cursor, "NQDANGUYCT", student, data, actor)
     elif code == "3.6":
-        need(cursor, "NQDANGUYCT", student, "nghị quyết đảng ủy chính thức")
-        day = as_date(data, "NgayQD")
-        branch = row(cursor, "SELECT NgayHop FROM NQCHINHTHUC WHERE MaHV=?", student)
-        if day < date.fromisoformat(branch["NgayHop"]):
-            fail("Ngày quyết định không thể trước nghị quyết chi bộ")
-        committee = row(cursor, "SELECT NgayHop FROM NQDANGUYCT WHERE MaHV=?", student)
-        if day < date.fromisoformat(committee["NgayHop"]):
-            fail("Ngày quyết định không thể trước nghị quyết đảng ủy")
-        insert(
-            cursor,
-            "QUYETDINH",
-            ["MaHV", "Loai", "SoQD", "NgayQD", "TepDinhKem", "NguoiTao"],
-            [
-                student,
-                "Chính thức",
-                value(data, "SoQD"),
-                day,
-                attachment(data, student, True),
-                actor,
-            ],
-        )
-        cursor.execute(
-            "UPDATE DANGVIEN SET TrangThai=N'Chính thức', NgayChinhThuc=? WHERE MaHV=?",
-            day,
-            student,
-        )
-        days = business_days(cursor, date.fromisoformat(branch["NgayHop"]), day)
-        return {
-            "ok": True,
-            "student": student,
-            "business_days": days,
-            "late": days > 30,
-        }
+        return save_decision(cursor, student, data, actor, True)
     else:
         fail("Chức năng chưa được triển khai", 501)
     return None
