@@ -8,7 +8,6 @@ from app.repositories.demo_data import demo_rows, unit
 from app.services.security import password_hash
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "db" / "install_demo.sql"
 DEMO_DATA = ROOT / "db" / "demo_data.sql"
 
 
@@ -34,21 +33,7 @@ def demo_hash(username: str) -> str:
     return password_hash("Demo@12345", salt)
 
 
-def build() -> tuple[str, str]:
-    parts = [
-        "-- Synthetic local demo only. Run with sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_NguonDang_Demo4 -i db\\install_demo.sql",
-        "-- A unique master-key password is generated for each installation. Back up the SQL Server key for real deployments.",
-        "SET ANSI_NULLS ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET ARITHABORT ON; SET CONCAT_NULL_YIELDS_NULL ON; SET QUOTED_IDENTIFIER ON; SET NUMERIC_ROUNDABORT OFF;\nGO",
-        "USE master;\nGO",
-        "IF DB_ID(N'$(DatabaseName)') IS NOT NULL THROW 51020, N'Database already exists; choose another DatabaseName.', 1;\nGO",
-        "CREATE DATABASE [$(DatabaseName)];\nGO",
-        "USE [$(DatabaseName)];\nGO",
-        (ROOT / "db" / "schema.sql").read_text(encoding="utf-8").strip(),
-        "DECLARE @secret NVARCHAR(100)=CONVERT(NVARCHAR(36),NEWID())+CONVERT(NVARCHAR(36),NEWID());"
-        "EXEC(N'CREATE MASTER KEY ENCRYPTION BY PASSWORD = ''' + @secret + N'''');\nGO",
-        "CREATE CERTIFICATE HoSoCert WITH SUBJECT = N'Mã hóa lý lịch hồ sơ phát triển Đảng';\nGO",
-        "CREATE SYMMETRIC KEY HoSoAES WITH ALGORITHM = AES_256 ENCRYPTION BY CERTIFICATE HoSoCert;\nGO",
-    ]
+def build_seed() -> str:
     roles = [
         ("canbo", "Cán bộ quản lý học viên"),
         ("chiuy", "Chi ủy"),
@@ -274,11 +259,9 @@ def build() -> tuple[str, str]:
             + ";"
         )
     data_parts.append("GO\nPRINT N'Demo database ready.';\nGO")
-    return "\n\n".join(parts + data_parts) + "\n", "\n\n".join(data_parts) + "\n"
+    return "\n\n".join(data_parts) + "\n"
 
 
 if __name__ == "__main__":
-    installer, demo_data = build()
-    OUTPUT.write_text(installer, encoding="utf-8")
-    DEMO_DATA.write_text(demo_data, encoding="utf-8")
-    print(OUTPUT, DEMO_DATA)
+    DEMO_DATA.write_text(build_seed(), encoding="utf-8")
+    print(DEMO_DATA)

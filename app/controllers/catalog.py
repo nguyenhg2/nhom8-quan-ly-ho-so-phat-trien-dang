@@ -252,10 +252,7 @@ def students(
     unit: str = "",
     user: dict = Depends(session),
 ):
-    columns = {
-        key: key
-        for key in ("MaHV", "HoTen", "NgaySinh", "DonVi", "Lop", "KhoaHoc", "TrangThai")
-    }
+    columns = ("MaHV", "HoTen", "NgaySinh", "DonVi", "Lop", "KhoaHoc", "TrangThai")
     if sort not in columns or direction not in ("asc", "desc"):
         fail("Tiêu chí sắp xếp không hợp lệ")
     query = "SELECT MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email,TrangThai FROM HOCVIEN WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
@@ -277,7 +274,7 @@ def students(
     order = (
         vietnamese_name_order("HoTen", direction.upper())
         if sort == "HoTen"
-        else f"{columns[sort]} {direction.upper()}"
+        else f"{sort} {direction.upper()}"
     )
     query += f" ORDER BY {order}"
     if sort != "MaHV":
@@ -483,55 +480,54 @@ def print_source_list(identity: int, user: dict = Depends(session)):
 
 @router.patch("/api/source-lists/{identity}")
 def edit_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
-    with transaction() as connection:
-        return update_source_list(connection.cursor(), identity, data, user)
-
-
-def update_source_list(cursor, identity: int, data: dict, user: dict):
     role(user, "canbo")
-    require_step(cursor, "1.2", user)
-    codes = [
-        student_code(code.strip())
-        for code in text(data, "MaHVList", 20000).split(",")
-        if code.strip()
-    ]
-    if not codes or len(set(codes)) != len(codes):
-        fail("Danh sách cần mã học viên không trùng")
-    version_hex = data.get("PhienBan")
-    if not isinstance(version_hex, str) or not re.fullmatch(
-        r"[0-9a-f]{16}", version_hex
-    ):
-        fail("Thiếu phiên bản danh sách")
-    version = bytes.fromhex(version_hex)
-    current = one_row(
-        cursor.execute(
-            "SELECT DonVi,NamHoc,HocKyXet,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK) WHERE Id=?",
-            identity,
+    with transaction() as connection:
+        cursor = connection.cursor()
+        require_step(cursor, "1.2", user)
+        codes = [
+            student_code(code.strip())
+            for code in text(data, "MaHVList", 20000).split(",")
+            if code.strip()
+        ]
+        if not codes or len(set(codes)) != len(codes):
+            fail("Danh sách cần mã học viên không trùng")
+        version_hex = data.get("PhienBan")
+        if not isinstance(version_hex, str) or not re.fullmatch(
+            r"[0-9a-f]{16}", version_hex
+        ):
+            fail("Thiếu phiên bản danh sách")
+        version = bytes.fromhex(version_hex)
+        current = one_row(
+            cursor.execute(
+                "SELECT DonVi,NamHoc,HocKyXet,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK) WHERE Id=?",
+                identity,
+            )
         )
-    )
-    if not current or current["DonVi"] != user["PhamViDonVi"]:
-        fail("Không tìm thấy danh sách trong đơn vị", 404)
-    if current["TrangThaiDuyet"] == 3:
-        fail("Danh sách đã duyệt không thể sửa")
-    if current["PhienBan"] != version_hex:
-        fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
-    validate_source_candidates(
-        cursor, codes, current["NamHoc"], user, current["HocKyXet"]
-    )
-    cursor.execute("DELETE CT_DSNGUON WHERE DsNguonId=?", identity)
-    cursor.executemany(
-        "INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(?,?)",
-        [(identity, code) for code in codes],
-    )
-    cursor.execute(
-        "UPDATE DSNGUON SET TrangThaiDuyet=0,YKien=NULL,NgayDuyet=NULL WHERE Id=? AND PhienBan=?",
-        identity,
-        version,
-    )
-    if cursor.rowcount != 1:
-        fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
-    audit(cursor, user, "UPDATE", "DSNGUON", str(identity), f"{len(codes)} học viên")
-    return {"ok": True, "count": len(codes)}
+        if not current or current["DonVi"] != user["PhamViDonVi"]:
+            fail("Không tìm thấy danh sách trong đơn vị", 404)
+        if current["TrangThaiDuyet"] == 3:
+            fail("Danh sách đã duyệt không thể sửa")
+        if current["PhienBan"] != version_hex:
+            fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
+        validate_source_candidates(
+            cursor, codes, current["NamHoc"], user, current["HocKyXet"]
+        )
+        cursor.execute("DELETE CT_DSNGUON WHERE DsNguonId=?", identity)
+        cursor.executemany(
+            "INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(?,?)",
+            [(identity, code) for code in codes],
+        )
+        cursor.execute(
+            "UPDATE DSNGUON SET TrangThaiDuyet=0,YKien=NULL,NgayDuyet=NULL WHERE Id=? AND PhienBan=?",
+            identity,
+            version,
+        )
+        if cursor.rowcount != 1:
+            fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
+        audit(
+            cursor, user, "UPDATE", "DSNGUON", str(identity), f"{len(codes)} học viên"
+        )
+        return {"ok": True, "count": len(codes)}
 
 
 @router.delete("/api/source-lists/{identity}")

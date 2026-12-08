@@ -4,7 +4,6 @@ import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import HTTPException
 from .validation import (
     fail,
     value,
@@ -41,21 +40,6 @@ def student_row(cursor, student: str, user: dict):
     if user["MaNhom"] == "quantri":
         fail("Quản trị không được xem nội dung hồ sơ", 403)
     return record
-
-
-def insert(cursor, table: str, columns: list[str], values: list):
-    placeholders = ",".join("?" for _ in columns)
-    cursor.execute(
-        f"INSERT {table}({','.join(columns)}) VALUES({placeholders})", *values
-    )
-
-
-def source_member(cursor, student: str):
-    if not cursor.execute(
-        "SELECT 1 FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId WHERE c.MaHV=? AND d.TrangThaiDuyet=3",
-        student,
-    ).fetchone():
-        fail("Học viên chưa thuộc danh sách nguồn đã được chi bộ thông qua")
 
 
 def audit_hash(
@@ -160,26 +144,39 @@ def require_step(cursor, code: str, user: dict):
 
 
 def perform(cursor, code: str, data: dict, user: dict) -> dict:
-    step = require_step(cursor, code, user)
-    for item in step["fields"]:
-        if item["required"]:
-            value(data, item["name"])
+    require_step(cursor, code, user)
     if code == "1.2":
         return create_source(cursor, data, user)
     if code == "1.3":
         return approve_source(cursor, data, user)
-    student = value(data, "MaHV")
-    person = student_row(cursor, student, user)
-    try:
-        result = perform_student(cursor, code, data, user, person)
-    except Exception as error:
-        if isinstance(error, HTTPException):
-            raise
-        if "UNIQUE KEY" in str(error) or "duplicate key" in str(error):
+    student = student_code(text(data, "MaHV", 9))
+    student_row(cursor, student, user)
+    if code == "1.1":
+        save_result(cursor, student, checked_result(data))
+    else:
+        first = cursor.execute(
+            "SELECT MIN(d.NgayDuyet) FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId WHERE c.MaHV=? AND d.TrangThaiDuyet=3",
+            student,
+        ).fetchval()
+        if first is None:
+            fail("Học viên chưa thuộc danh sách nguồn đã được chi bộ thông qua")
+        number = text(data, "SoGiay", 80)
+        day = as_date(data, "NgayCap", future=False)
+        if day < first:
+            fail("Ngày cấp giấy phải từ ngày danh sách nguồn được thông qua")
+        if cursor.execute("SELECT 1 FROM GIAYCNBD WHERE SoGiay=?", number).fetchone():
+            fail("Số giấy chứng nhận đã tồn tại", 409)
+        if cursor.execute("SELECT 1 FROM GIAYCNBD WHERE MaHV=?", student).fetchone():
             fail("Bước này đã được ghi nhận cho học viên")
-        raise
+        cursor.execute(
+            "INSERT GIAYCNBD(MaHV,SoGiay,NgayCap,NguoiTao) VALUES(?,?,?,?)",
+            student,
+            number,
+            day,
+            user["TenDangNhap"],
+        )
     audit(cursor, user, code, "HOCVIEN", student)
-    return result or {"ok": True, "student": student, "step": code}
+    return {"ok": True, "student": student, "step": code}
 
 
 def create_source(cursor, data: dict, user: dict) -> dict:
@@ -194,7 +191,7 @@ def create_source(cursor, data: dict, user: dict) -> dict:
     if not codes or len(set(codes)) != len(codes):
         fail("Danh sách mã học viên phải có ít nhất một mã và không trùng")
     year = school_year(text(data, "NamHoc", 9))
-    semester = as_int({"HocKy": data.get("HocKyXet", 1)}, "HocKy")
+    semester = as_int(data, "HocKyXet")
     if semester not in (1, 2):
         fail("Học kỳ xét phải là 1 hoặc 2")
     day = as_date(data, "NgayLap", future=False)
@@ -289,42 +286,6 @@ def approve_source(cursor, data: dict, user: dict) -> dict:
     return {"ok": True, "list_id": list_id, "status": status}
 
 
-def perform_student(
-    cursor, code: str, data: dict, user: dict, person: dict
-) -> dict | None:
-    student = person["MaHV"]
-    actor = user["TenDangNhap"]
-    if code == "1.1":
-        save_result(cursor, student, checked_result(data))
-    elif code == "1.4":
-        source_member(cursor, student)
-        number = text(data, "SoGiay", 80)
-        day = as_date(data, "NgayCap", future=False)
-        first = cursor.execute(
-            "SELECT MIN(d.NgayDuyet) FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId WHERE c.MaHV=? AND d.TrangThaiDuyet=3",
-            student,
-        ).fetchval()
-        if first and day < first:
-            fail("Ngày cấp giấy phải từ ngày danh sách nguồn được thông qua")
-        if cursor.execute("SELECT 1 FROM GIAYCNBD WHERE SoGiay=?", number).fetchone():
-            fail("Số giấy chứng nhận đã tồn tại", 409)
-        insert(
-            cursor,
-            "GIAYCNBD",
-            ["MaHV", "SoGiay", "NgayCap", "TepDinhKem", "NguoiTao"],
-            [
-                student,
-                number,
-                day,
-                None,
-                actor,
-            ],
-        )
-    else:
-        fail("Chức năng không tồn tại", 404)
-    return None
-
-
 def save_result(cursor, student, data):
     if int(data["NamHoc"][:4]) < int(student[:4]):
         fail("Năm học không được trước năm nhập học của học viên")
@@ -351,7 +312,9 @@ def save_result(cursor, student, data):
         if key == "HinhThucKyLuat":
             values.append(student)
     expressions = [ENCRYPT if key == "HinhThucKyLuat" else "?" for key in columns]
-    cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
+    encrypted = "HinhThucKyLuat" in columns
+    if encrypted:
+        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
     try:
         if existing:
             updates = ",".join(
@@ -369,7 +332,8 @@ def save_result(cursor, student, data):
                 *values,
             )
     finally:
-        cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
+        if encrypted:
+            cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
 
 
 def used_periods(cursor, student, approved_only=False):

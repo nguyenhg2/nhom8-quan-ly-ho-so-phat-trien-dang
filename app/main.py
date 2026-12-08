@@ -10,13 +10,11 @@ from fastapi.staticfiles import StaticFiles
 from .controllers import admin, auth, catalog, planning
 from .config import ROOT
 from .repositories.database import init_db
-from .repositories.seed import seed_demo
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    seed_demo()
     yield
 
 

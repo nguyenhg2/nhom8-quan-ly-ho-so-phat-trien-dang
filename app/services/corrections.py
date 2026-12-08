@@ -58,10 +58,7 @@ def target_row(cursor, table: str, key: str, student: str, lock: bool = False) -
         fail("Bảng điều chỉnh không được phép")
     hint = " WITH (UPDLOCK,HOLDLOCK)" if lock else ""
     if table == "DSNGUON":
-        try:
-            identity = int(key)
-        except (TypeError, ValueError):
-            fail("Mã danh sách nguồn không hợp lệ")
+        identity = as_int({"DsNguonId": key}, "DsNguonId")
         record = one_row(
             cursor.execute(f"SELECT * FROM DSNGUON{hint} WHERE Id=?", identity)
         )
@@ -97,8 +94,6 @@ def submit(cursor, data: dict, user: dict) -> dict:
     reason = text(data, "LyDo", 1000)
     if table not in TABLES or field not in TABLES[table]["fields"]:
         fail("Bảng hoặc trường điều chỉnh không được phép")
-    if user["MaNhom"] == "canbo" and table not in ("HOCVIEN", "DSNGUON"):
-        fail("Không có quyền điều chỉnh bảng này", 403)
     record = target_row(cursor, table, key, student)
     proposed = proposal(cursor, table, field, raw, record)
     old = record[field]
@@ -131,7 +126,7 @@ def submit(cursor, data: dict, user: dict) -> dict:
 def decide(cursor, identity: int, data: dict, user: dict) -> dict:
     decision = data.get("TrangThai")
     reason = text(data, "LyDoXuLy", 300)
-    if decision not in ("Chấp thuận", "Từ chối") or len(reason) > 300:
+    if decision not in ("Chấp thuận", "Từ chối"):
         fail("Cần kết quả và lý do xử lý hợp lệ")
     request = one_row(
         cursor.execute(

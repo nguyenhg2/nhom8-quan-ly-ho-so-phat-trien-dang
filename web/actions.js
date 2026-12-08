@@ -167,13 +167,13 @@ function renderField(item) {
         return `<option value="${esc(optionValue)}" ${String(optionValue) === String(item.value) ? "selected" : ""}>${esc(optionLabel)}</option>`;
       })
       .join("")}</select>`;
-  else if (["textarea", "json"].includes(item.type))
+  else if (item.type === "textarea")
     input = `<textarea name="${name}" ${required} ${attributes} placeholder="Nhập nội dung">${val}</textarea>`;
   else
     input = `<input name="${name}" type="${item.type || "text"}" ${required} ${attributes} value="${item.type === "file" ? "" : val}" ${item.suggestions ? `list="suggestions-${name}"` : ""} ${item.type === "file" ? `accept="${esc(item.accept || ".csv")}"` : ""}>`;
   if (item.suggestions)
     input += `<datalist id="suggestions-${name}">${item.suggestions.map((value) => `<option value="${esc(value)}"></option>`).join("")}</datalist>`;
-  return `<div class="field ${["textarea", "json", "file"].includes(item.type) ? "full" : ""}"><label>${label}${item.required !== false ? " *" : ""}${input}</label></div>`;
+  return `<div class="field ${["textarea", "file"].includes(item.type) ? "full" : ""}"><label>${label}${item.required !== false ? " *" : ""}${input}</label></div>`;
 }
 function comparePersonNames(first, second) {
   const a = first.trim().split(/\s+/);
@@ -191,18 +191,11 @@ function tableValue(cell) {
 }
 function filterVisibleTable(input) {
   const card = input.closest(".table-card");
-  const query = input.value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase("vi");
+  const query = searchText(input.value);
   const rows = card.querySelectorAll("tbody tr[data-table-row]");
   let count = 0;
   rows.forEach((row) => {
-    const text = row.textContent
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLocaleLowerCase("vi");
-    row.hidden = !text.includes(query);
+    row.hidden = !searchText(row.textContent).includes(query);
     if (!row.hidden) count++;
   });
   card.querySelector("[data-table-empty]")?.remove();
@@ -700,39 +693,32 @@ document.addEventListener("click", async (event) => {
   if (nav) return navigate(nav.dataset.page);
   const sort = target.closest("[data-table-sort]");
   if (sort) {
-    const index = Number(sort.dataset.tableSort),
-      body = sort.closest("table").tBodies[0];
+    const index = Number(sort.dataset.tableSort);
     const paged = sort.closest("[data-paged]");
-    if (paged) {
-      const data = state.cache.tables[paged.dataset.paged];
-      const desc = data.sortIndex === index && !data.desc;
-      const cmp = sort.textContent.includes("Họ tên")
-        ? comparePersonNames
-        : tableCollator.compare;
-      const cell = document.createElement("td");
-      const cellValue = (value) => {
-        cell.innerHTML = String(value);
-        return tableValue(cell);
-      };
-      data.rows.sort(
-        (a, b) =>
-          (desc ? -1 : 1) * cmp(cellValue(a[index]), cellValue(b[index])),
-      );
-      data.sortIndex = index;
-      data.desc = desc;
-      return changeTablePage(paged.dataset.paged, 1);
-    }
-    sort.dataset.desc = sort.dataset.desc === "1" ? "0" : "1";
-    const cmp = sort.textContent.includes("Họ tên")
+    const body = sort.closest("table").tBodies[0];
+    const data = paged ? state.cache.tables[paged.dataset.paged] : null;
+    const desc = data
+      ? data.sortIndex === index && !data.desc
+      : sort.dataset.desc === "false";
+    const rows = data ? data.rows : [...body.rows];
+    const compare = sort.textContent.includes("Họ tên")
       ? comparePersonNames
       : tableCollator.compare;
-    [...body.rows]
-      .sort(
-        (a, b) =>
-          (sort.dataset.desc === "1" ? 1 : -1) *
-          cmp(tableValue(a.cells[index]), tableValue(b.cells[index])),
-      )
-      .forEach((x) => body.append(x));
+    const cell = document.createElement("td");
+    const value = (row) => {
+      if (row.cells) return tableValue(row.cells[index]);
+      cell.innerHTML = String(row[index]);
+      return tableValue(cell);
+    };
+    rows.sort((a, b) => (desc ? -1 : 1) * compare(value(a), value(b)));
+    if (data) {
+      data.sortIndex = index;
+      data.desc = desc;
+      changeTablePage(paged.dataset.paged, 1);
+    } else {
+      sort.dataset.desc = String(desc);
+      body.append(...rows);
+    }
     return;
   }
   const action = target.closest("[data-action]");
@@ -835,13 +821,7 @@ function showCorrectionValue(dialog) {
   input.type = key === "NgaySinh" ? "date" : "text";
   input.value = "";
   input.maxLength =
-    key === "TenDot" || key === "HoTen"
-      ? 100
-      : key === "Lop"
-        ? 40
-        : key === "KhoaHoc"
-          ? 3
-          : 500;
+    { TenDot: 100, HoTen: 100, Lop: 40, KhoaHoc: 3 }[key] || 500;
   input.pattern = key === "KhoaHoc" ? "K[0-9]{2}" : "";
   if (key === "NgaySinh") {
     input.min = "1900-01-01";

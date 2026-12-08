@@ -75,18 +75,14 @@ def init_db() -> None:
             master.cursor().execute(f"CREATE DATABASE [{DB_NAME}]")
     with transaction() as connection:
         cursor = connection.cursor()
-        if cursor.execute("SELECT OBJECT_ID(N'dbo.DANGVIEN', N'U')").fetchval():
+        exists, old_schema, semester = cursor.execute(
+            "SELECT OBJECT_ID(N'dbo.HOCVIEN', N'U'), OBJECT_ID(N'dbo.DANGVIEN', N'U'), COL_LENGTH('DSNGUON','HocKyXet')"
+        ).fetchone()
+        if old_schema or exists and not semester:
             raise RuntimeError(
-                "CSDL thuộc bản đầy đủ. Đặt HTTT_DB_NAME=HTTT_NguonDang_Demo4 để dùng phạm vi mới."
+                "CSDL thuộc bản cũ. Đặt HTTT_DB_NAME=HTTT_NguonDang_Demo4 để giữ nguyên dữ liệu cũ và dùng bản hệ 4."
             )
-        if (
-            cursor.execute("SELECT OBJECT_ID(N'dbo.HOCVIEN', N'U')").fetchval()
-            and not cursor.execute("SELECT COL_LENGTH('DSNGUON','HocKyXet')").fetchval()
-        ):
-            raise RuntimeError(
-                "CSDL dùng thang điểm cũ. Đặt HTTT_DB_NAME=HTTT_NguonDang_Demo4 để dùng bản hệ 4, giữ nguyên dữ liệu cũ."
-            )
-        if not cursor.execute("SELECT OBJECT_ID(N'dbo.HOCVIEN', N'U')").fetchval():
+        if not exists:
             run_script(cursor, ROOT / "db" / "schema.sql")
             password = ensure_local_secret().replace("'", "''")
             cursor.execute(f"CREATE MASTER KEY ENCRYPTION BY PASSWORD = '{password}'")
@@ -96,6 +92,9 @@ def init_db() -> None:
             cursor.execute(
                 "CREATE SYMMETRIC KEY HoSoAES WITH ALGORITHM = AES_256 ENCRYPTION BY CERTIFICATE HoSoCert"
             )
+
+        if not cursor.execute("SELECT 1 FROM NGUOIDUNG").fetchone():
+            run_script(cursor, ROOT / "db" / "demo_data.sql")
 
 
 def run_script(cursor: pyodbc.Cursor, path: Path) -> None:

@@ -43,7 +43,7 @@ Cài bằng SQL thay cho ứng dụng tự tạo:
 sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_NguonDang_Demo4 -i db\install_demo.sql
 ```
 
-Bộ cài dừng nếu CSDL đã tồn tại. Tái xuất sau khi sửa dữ liệu/lược đồ: `python -m scripts.export_demo_sql`.
+Bộ cài dừng nếu CSDL đã tồn tại. Chạy lệnh tại thư mục gốc dự án; `install_demo.sql` dùng chung `schema.sql` và `demo_data.sql` qua SQLCMD. Tái xuất dữ liệu demo sau khi sửa bộ sinh: `python -m scripts.export_demo_sql`.
 
 ## Tài khoản demo
 

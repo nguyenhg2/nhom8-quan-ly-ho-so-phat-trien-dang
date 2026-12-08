@@ -94,6 +94,20 @@ def users(user: dict = Depends(session)):
         )
 
 
+def check_account_links(cursor, unit, student):
+    for column, value, label in [
+        ("DonVi", unit, "Đơn vị quản lý"),
+        ("MaHV", student, "Mã học viên"),
+    ]:
+        if (
+            value
+            and not cursor.execute(
+                f"SELECT 1 FROM HOCVIEN WHERE {column}=?", value
+            ).fetchone()
+        ):
+            fail(f"{label} không tồn tại")
+
+
 @router.patch("/api/users/{identity}")
 def edit_user(identity: int, data: dict, user: dict = Depends(csrf)):
     role(user, "quantri")
@@ -106,20 +120,7 @@ def edit_user(identity: int, data: dict, user: dict = Depends(csrf)):
             "SELECT 1 FROM NGUOIDUNG WHERE Id=?", identity
         ).fetchone():
             fail("Không tìm thấy tài khoản", 404)
-        if (
-            unit
-            and not cursor.execute(
-                "SELECT 1 FROM HOCVIEN WHERE DonVi=?", unit
-            ).fetchone()
-        ):
-            fail("Đơn vị quản lý không tồn tại")
-        if (
-            student
-            and not cursor.execute(
-                "SELECT 1 FROM HOCVIEN WHERE MaHV=?", student
-            ).fetchone()
-        ):
-            fail("Mã học viên không tồn tại")
+        check_account_links(cursor, unit, student)
         cursor.execute(
             "UPDATE NGUOIDUNG SET HoTen=?,MaNhom=?,PhamViDonVi=?,MaHV=? WHERE Id=?",
             name,
@@ -210,20 +211,7 @@ def add_user(data: dict, user: dict = Depends(csrf)):
             "SELECT 1 FROM NGUOIDUNG WHERE TenDangNhap=?", username
         ).fetchone():
             fail("Tên đăng nhập đã tồn tại", 409)
-        if (
-            unit
-            and not cursor.execute(
-                "SELECT 1 FROM HOCVIEN WHERE DonVi=?", unit
-            ).fetchone()
-        ):
-            fail("Đơn vị quản lý không tồn tại")
-        if (
-            student
-            and not cursor.execute(
-                "SELECT 1 FROM HOCVIEN WHERE MaHV=?", student
-            ).fetchone()
-        ):
-            fail("Mã học viên không tồn tại")
+        check_account_links(cursor, unit, student)
         cursor.execute(
             "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
             username,

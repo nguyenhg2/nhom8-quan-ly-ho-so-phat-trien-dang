@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from datetime import date
 
 os.environ["HTTT_DB_NAME"] = "HTTT_PTD_Test_" + uuid.uuid4().hex[:12]
 
@@ -146,14 +147,14 @@ def test_source_decisions_and_approval(clients):
         post(
             cb,
             "/api/actions/1.4",
-            dict(MaHV=target, SoGiay="CN-TEST", NgayCap="2026-12-08"),
+            dict(MaHV=target, SoGiay="CN-TEST", NgayCap=date.today().isoformat()),
         )
     )
     assert (
         post(
             cb,
             "/api/actions/1.4",
-            dict(MaHV=target, SoGiay="CN-DUP", NgayCap="2026-12-08"),
+            dict(MaHV=target, SoGiay="CN-DUP", NgayCap=date.today().isoformat()),
         ).status_code
         == 400
     )
@@ -510,7 +511,7 @@ def test_result_crud_keeps_selected_subject(clients):
         ok(delete(cb, f"/api/students/{code}"))
 
 
-def test_standalone_sql_installer():
+def test_sql_installer():
     import subprocess
     from pathlib import Path
     from app.config import SQL_SERVER
