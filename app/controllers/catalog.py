@@ -1,9 +1,8 @@
 from __future__ import annotations
 import re
-from datetime import date
 from html import escape
 import pyodbc
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from ..repositories.database import (
     all_rows,
@@ -13,7 +12,6 @@ from ..repositories.database import (
     vietnamese_name_order,
 )
 from ..services.workflow import (
-    ENCRYPT,
     audit,
     fail,
     perform,
@@ -22,10 +20,130 @@ from ..services.workflow import (
     value,
     student_row,
     validate_source_candidates,
+    save_result,
+    used_periods,
 )
 from .auth import csrf, role, session
 
+from ..services.validation import (
+    student_details,
+    student_code,
+    text,
+    checked_result,
+    checked_unit,
+)
+
 router = APIRouter()
+
+
+@router.post("/api/students/bulk")
+def bulk_students(data: dict, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    records = data.get("rows")
+    if not isinstance(records, list) or not 1 <= len(records) <= 1000:
+        fail("CSV cần từ 1 đến 1.000 dòng")
+    prepared, errors, seen = [], [], set()
+    with transaction() as connection:
+        cursor = connection.cursor()
+        existing = {
+            row[0] for row in cursor.execute("SELECT MaHV FROM HOCVIEN").fetchall()
+        }
+        for number, item in enumerate(records, 1):
+            try:
+                if not isinstance(item, dict):
+                    fail("Dòng dữ liệu không hợp lệ")
+                code = student_code(text(item, "MaHV", 9))
+                details = student_details(item)
+                unit = text(
+                    {"DonVi": item.get("DonVi") or user["PhamViDonVi"]}, "DonVi", 40
+                )
+                if unit != user["PhamViDonVi"]:
+                    fail("Học viên nằm ngoài đơn vị quản lý")
+                checked_unit(unit, details[2])
+                if code in existing or code in seen:
+                    fail("Mã học viên đã tồn tại hoặc bị trùng trong tệp")
+                prepared.append((code, details[0], unit, *details[1:]))
+                seen.add(code)
+            except HTTPException as error:
+                errors.append(
+                    dict(
+                        row=number,
+                        MaHV=item.get("MaHV", "") if isinstance(item, dict) else "",
+                        error=error.detail,
+                    )
+                )
+        if prepared:
+            cursor.executemany(
+                "INSERT HOCVIEN(MaHV,HoTen,DonVi,Lop,KhoaHoc,NgaySinh,Email) VALUES(?,?,?,?,?,?,?)",
+                prepared,
+            )
+        audit(
+            cursor,
+            user,
+            "BULK_STUDENTS",
+            "HOCVIEN",
+            str(len(prepared)),
+            f"{len(errors)} dòng lỗi",
+        )
+    return dict(saved=len(prepared), errors=errors)
+
+
+@router.post("/api/results/bulk")
+def bulk_results(data: dict, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    records = data.get("rows")
+    if not isinstance(records, list) or not 1 <= len(records) <= 1000:
+        fail("CSV cần từ 1 đến 1.000 dòng")
+    prepared, errors, seen = [], [], set()
+    with transaction() as connection:
+        cursor = connection.cursor()
+        require_step(cursor, "1.1", user)
+        allowed = {
+            row[0]
+            for row in cursor.execute(
+                "SELECT MaHV FROM HOCVIEN WHERE DonVi=?", user["PhamViDonVi"]
+            ).fetchall()
+        }
+        for number, item in enumerate(records, 1):
+            try:
+                if not isinstance(item, dict):
+                    fail("Dòng dữ liệu không hợp lệ")
+                code = student_code(text(item, "MaHV", 9))
+                result = checked_result(item)
+                if code not in allowed:
+                    fail("Không tìm thấy học viên trong đơn vị")
+                if int(result["NamHoc"][:4]) < int(code[:4]):
+                    fail("Năm học trước năm nhập học")
+                key = (code, result["NamHoc"], result["HocKy"])
+                if (result["NamHoc"], result["HocKy"]) in used_periods(
+                    cursor, code, True
+                ):
+                    fail(
+                        "Điểm đã dùng trong danh sách nguồn được thông qua, không ghi đè"
+                    )
+                if key in seen:
+                    fail("Trùng học viên và học kỳ trong tệp")
+                prepared.append((code, result))
+                seen.add(key)
+            except HTTPException as error:
+                errors.append(
+                    dict(
+                        row=number,
+                        MaHV=item.get("MaHV", "") if isinstance(item, dict) else "",
+                        error=error.detail,
+                    )
+                )
+        for code, result in prepared:
+            save_result(cursor, code, result)
+        audit(
+            cursor,
+            user,
+            "BULK_RESULTS",
+            "KETQUAHTRL",
+            str(len(prepared)),
+            f"{len(errors)} dòng lỗi",
+        )
+    return dict(saved=len(prepared), errors=errors)
 
 
 @router.get("/api/units")
@@ -72,6 +190,12 @@ def student_results(code: str, user: dict = Depends(session)):
                 code,
             )
         )
+        locked = used_periods(cursor, code, True)
+        referenced = used_periods(cursor, code)
+        for record in rows:
+            period = (record["NamHoc"], record["HocKy"])
+            record["DaKhoa"] = period in locked
+            record["ChoPhepXoa"] = period not in referenced
         audit(cursor, user, "VIEW_RESULTS", "HOCVIEN", code)
         return rows
 
@@ -119,55 +243,13 @@ def edit_result(identity: int, data: dict, user: dict = Depends(csrf)):
         return perform(cursor, "1.1", {**data, **result}, user)
 
 
-def submitted_codes(records: list) -> list[str]:
-    return sorted(
-        {
-            str(item.get("MaHV", "")).strip()
-            for item in records
-            if isinstance(item, dict)
-        }
-    )
-
-
-def student_details(data: dict, current: dict | None = None) -> tuple:
-    current = current or {}
-    name = str(data.get("HoTen", current.get("HoTen")) or "").strip()
-
-    def optional(key: str) -> str | None:
-        value = data.get(key, current.get(key))
-        if value is None:
-            return None
-        return str(value).strip() or None
-
-    school_class = optional("Lop")
-    course = optional("KhoaHoc")
-    email = optional("Email")
-    birth = optional("NgaySinh")
-    try:
-        birthday = date.fromisoformat(birth) if birth else None
-    except ValueError:
-        fail("Ngày sinh không hợp lệ")
-    if (
-        not name
-        or len(name) > 100
-        or school_class
-        and len(school_class) > 40
-        or course
-        and len(course) > 20
-        or email
-        and (len(email) > 150 or "@" not in email)
-        or birthday
-        and birthday > date.today()
-    ):
-        fail("Thông tin học viên không hợp lệ")
-    return name, school_class, course, birthday, email
-
-
 @router.get("/api/students")
 def students(
     q: str = "",
     sort: str = "HoTen",
     direction: str = "asc",
+    cohort: str = "",
+    unit: str = "",
     user: dict = Depends(session),
 ):
     columns = {
@@ -176,7 +258,7 @@ def students(
     }
     if sort not in columns or direction not in ("asc", "desc"):
         fail("Tiêu chí sắp xếp không hợp lệ")
-    query = "SELECT TOP 200 MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email,TrangThai FROM HOCVIEN WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
+    query = "SELECT MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email,TrangThai FROM HOCVIEN WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
     params: list = [f"%{q[:60]}%", f"%{q[:60]}%"]
     if user["MaNhom"] in ("canbo", "chiuy"):
         query += " AND DonVi=?"
@@ -184,6 +266,14 @@ def students(
     if user["MaNhom"] == "hocvien":
         query += " AND MaHV=?"
         params.append(user["MaHV"])
+    if cohort:
+        if not re.fullmatch(r"K[0-9]{2}", cohort):
+            fail("Khóa học không hợp lệ")
+        query += " AND KhoaHoc=?"
+        params.append(cohort)
+    if unit:
+        query += " AND DonVi=?"
+        params.append(text({"DonVi": unit}, "DonVi", 40))
     order = (
         vietnamese_name_order("HoTen", direction.upper())
         if sort == "HoTen"
@@ -199,17 +289,14 @@ def students(
 @router.post("/api/students")
 def create_student(data: dict, user: dict = Depends(csrf)):
     role(user, "canbo", "quantri")
-    code = str(data.get("MaHV", "")).strip()
-    if not re.fullmatch(r"202[0-9]{6}", code):
-        fail("Mã học viên phải có 9 chữ số và bắt đầu bằng 202")
+    code = student_code(text(data, "MaHV", 9))
     name, school_class, course, birthday, email = student_details(data)
-    unit = (
-        user["PhamViDonVi"]
-        if user["MaNhom"] == "canbo"
-        else str(data.get("DonVi") or "").strip()
-    )
+    unit = user["PhamViDonVi"] if user["MaNhom"] == "canbo" else text(data, "DonVi", 40)
     if not unit or len(unit) > 40:
         fail("Cần đơn vị quản lý hợp lệ")
+    checked_unit(unit, course)
+    if user["MaNhom"] == "canbo" and data.get("DonVi") and data["DonVi"] != unit:
+        fail("Chỉ thêm học viên trong đơn vị quản lý", 403)
     with transaction() as connection:
         cursor = connection.cursor()
         if cursor.execute("SELECT 1 FROM HOCVIEN WHERE MaHV=?", code).fetchone():
@@ -228,94 +315,11 @@ def create_student(data: dict, user: dict = Depends(csrf)):
     return {"ok": True, "MaHV": code}
 
 
-@router.post("/api/students/bulk")
-def bulk_students(data: dict, user: dict = Depends(csrf)):
-    role(user, "canbo")
-    records = data.get("rows")
-    if not isinstance(records, list) or not 1 <= len(records) <= 1000:
-        fail("Tệp cần từ 1 đến 1.000 dòng")
-    prepared, errors, seen = [], [], set()
-    with transaction() as connection:
-        cursor = connection.cursor()
-        codes = submitted_codes(records) or [""]
-        existing = {
-            row[0]
-            for row in cursor.execute(
-                f"SELECT MaHV FROM HOCVIEN WITH (UPDLOCK,HOLDLOCK) WHERE MaHV IN ({','.join('?' for _ in codes)})",
-                *codes,
-            )
-        }
-        for number, item in enumerate(records, 1):
-            try:
-                if not isinstance(item, dict):
-                    raise TypeError
-                code = str(item["MaHV"]).strip()
-                name = str(item["HoTen"]).strip()
-                unit = str(item.get("DonVi") or user["PhamViDonVi"]).strip()
-                school_class = str(item.get("Lop") or "").strip() or None
-                year = str(item.get("KhoaHoc") or "").strip() or None
-                email = str(item.get("Email") or "").strip() or None
-                birthday = (
-                    date.fromisoformat(item["NgaySinh"])
-                    if item.get("NgaySinh")
-                    else None
-                )
-                if (
-                    not re.fullmatch(r"202[0-9]{6}", code)
-                    or not name
-                    or len(name) > 100
-                    or unit != user["PhamViDonVi"]
-                    or school_class
-                    and len(school_class) > 40
-                    or year
-                    and len(year) > 20
-                    or email
-                    and (len(email) > 150 or "@" not in email)
-                    or birthday
-                    and birthday > date.today()
-                    or code in seen
-                    or code in existing
-                ):
-                    raise ValueError
-                prepared.append(
-                    (
-                        code,
-                        name,
-                        user["PhamViDonVi"],
-                        school_class,
-                        year,
-                        birthday,
-                        email,
-                    )
-                )
-                seen.add(code)
-            except (KeyError, TypeError, ValueError):
-                errors.append(
-                    {
-                        "row": number,
-                        "MaHV": item.get("MaHV", "") if isinstance(item, dict) else "",
-                        "error": "Dữ liệu sai hoặc mã học viên đã tồn tại",
-                    }
-                )
-        if prepared:
-            cursor.executemany(
-                "INSERT HOCVIEN(MaHV,HoTen,DonVi,Lop,KhoaHoc,NgaySinh,Email) VALUES(?,?,?,?,?,?,?)",
-                prepared,
-            )
-        audit(
-            cursor,
-            user,
-            "BULK_STUDENTS",
-            "HOCVIEN",
-            str(len(prepared)),
-            f"{len(errors)} dòng lỗi",
-        )
-    return {"saved": len(prepared), "errors": errors}
-
-
 @router.patch("/api/students/{code}")
 def edit_student(code: str, data: dict, user: dict = Depends(csrf)):
     role(user, "canbo", "quantri")
+    if "MaHV" in data and data["MaHV"] != code:
+        fail("Không thể đổi mã của học viên đang sửa", 409)
     with transaction() as connection:
         cursor = connection.cursor()
         if user["MaNhom"] == "canbo":
@@ -323,20 +327,30 @@ def edit_student(code: str, data: dict, user: dict = Depends(csrf)):
         else:
             current = one_row(
                 cursor.execute(
-                    "SELECT HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email FROM HOCVIEN WITH (UPDLOCK) WHERE MaHV=?",
+                    "SELECT MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email FROM HOCVIEN WITH (UPDLOCK) WHERE MaHV=?",
                     code,
                 )
             )
             if not current:
                 fail("Không tìm thấy học viên", 404)
-        name, school_class, course, birthday, email = student_details(data, current)
+        name, school_class, course, birthday, email = student_details(
+            {**data, "MaHV": code}, current
+        )
         unit = (
             current["DonVi"]
             if user["MaNhom"] == "canbo"
-            else str(data.get("DonVi", current["DonVi"]) or "").strip()
+            else text({**current, **data}, "DonVi", 40)
         )
         if not unit or len(unit) > 40:
             fail("Cần đơn vị quản lý hợp lệ")
+        checked_unit(unit, course)
+        if user["MaNhom"] == "canbo" and data.get("DonVi") and data["DonVi"] != unit:
+            fail("Không được đổi đơn vị quản lý của học viên", 403)
+        if (
+            unit != current["DonVi"]
+            and cursor.execute("SELECT 1 FROM CT_DSNGUON WHERE MaHV=?", code).fetchone()
+        ):
+            fail("Học viên đã gắn danh sách nguồn, không đổi đơn vị trực tiếp", 409)
         cursor.execute(
             "UPDATE HOCVIEN SET HoTen=?,DonVi=?,Lop=?,KhoaHoc=?,NgaySinh=?,Email=? WHERE MaHV=?",
             name,
@@ -370,161 +384,6 @@ def delete_student(code: str, user: dict = Depends(csrf)):
     return {"ok": True}
 
 
-@router.post("/api/results/bulk")
-def bulk_results(data: dict, user: dict = Depends(csrf)):
-    role(user, "canbo")
-    records = data.get("rows")
-    if not isinstance(records, list) or not 1 <= len(records) <= 1000:
-        fail("Tệp cần từ 1 đến 1.000 dòng")
-    prepared, errors, seen = [], [], set()
-    with transaction() as connection:
-        cursor = connection.cursor()
-        require_step(cursor, "1.1", user)
-        codes = submitted_codes(records) or [""]
-        allowed = {
-            row[0]: bool(row[1])
-            for row in cursor.execute(
-                "SELECT h.MaHV,CAST(0 AS BIT) FROM HOCVIEN h "
-                f"WHERE h.DonVi=? AND h.MaHV IN ({','.join('?' for _ in codes)})",
-                user["PhamViDonVi"],
-                *codes,
-            )
-        }
-        for number, item in enumerate(records, 1):
-            try:
-                student = str(item["MaHV"]).strip()
-                year = str(item["NamHoc"]).strip()
-                semester = int(item["HocKy"])
-                score = float(item["DiemTB"])
-                command = float(item["DiemChiHuy"]) if item.get("DiemChiHuy") else None
-                training = str(item["XepLoaiRL"]).strip()
-                academic = str(item["XepLoaiHT"]).strip()
-                discipline = (
-                    date.fromisoformat(item["KyLuatDen"])
-                    if item.get("KyLuatDen")
-                    else None
-                )
-                has_due = "KyLuatDen" in item
-                has_discipline = "HinhThucKyLuat" in item
-                discipline_text = str(item.get("HinhThucKyLuat") or "").strip() or None
-                key = (student, year, semester)
-                if (
-                    not student
-                    or not year
-                    or semester not in (1, 2)
-                    or not 0 <= score <= 10
-                    or command is not None
-                    and not 0 <= command <= 10
-                    or not academic
-                    or training not in ("Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc")
-                    or discipline_text is not None
-                    and len(discipline_text) > 300
-                    or key in seen
-                ):
-                    raise ValueError
-                if student not in allowed:
-                    raise ValueError
-                if (discipline_text or discipline) and allowed[student]:
-                    raise ValueError
-                prepared.append(
-                    (
-                        student,
-                        year,
-                        semester,
-                        score,
-                        academic,
-                        training,
-                        command,
-                        discipline,
-                        discipline_text,
-                        has_due,
-                        has_discipline,
-                        "DiemChiHuy" in item,
-                    )
-                )
-                seen.add(key)
-            except (KeyError, TypeError, ValueError):
-                errors.append(
-                    {
-                        "row": number,
-                        "MaHV": (
-                            str(item.get("MaHV", "")) if isinstance(item, dict) else ""
-                        ),
-                        "error": "Dữ liệu sai, trùng hoặc học viên ngoài đơn vị",
-                    }
-                )
-        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
-        try:
-            for (
-                student,
-                year,
-                semester,
-                score,
-                academic,
-                training,
-                command,
-                discipline,
-                discipline_text,
-                has_due,
-                has_discipline,
-                has_command,
-            ) in prepared:
-                existing = cursor.execute(
-                    "SELECT Id FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=? AND HocKy=?",
-                    student,
-                    year,
-                    semester,
-                ).fetchone()
-                if existing:
-                    updates = ["DiemTB=?", "XepLoaiHT=?", "XepLoaiRL=?"]
-                    params = [score, academic, training]
-                    if has_command:
-                        updates.append("DiemChiHuy=?")
-                        params.append(command)
-                    if has_due:
-                        updates.append("KyLuatDen=?")
-                        params.append(discipline)
-                    if has_discipline:
-                        updates.append(f"HinhThucKyLuat={ENCRYPT}")
-                        params.extend((discipline_text, student))
-                    cursor.execute(
-                        f"UPDATE KETQUAHTRL SET {','.join(updates)} WHERE Id=?",
-                        *params,
-                        existing[0],
-                    )
-                else:
-                    cursor.execute(
-                        f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy,KyLuatDen,HinhThucKyLuat) VALUES(?,?,?,?,?,?,?,?,{ENCRYPT})",
-                        student,
-                        year,
-                        semester,
-                        score,
-                        academic,
-                        training,
-                        command,
-                        discipline,
-                        discipline_text,
-                        student,
-                    )
-        finally:
-            cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
-        audit(
-            cursor,
-            user,
-            "BULK_RESULTS",
-            "KETQUAHTRL",
-            str(len(prepared)),
-            f"{len(errors)} dòng lỗi",
-        )
-        if errors:
-            cursor.execute(
-                "INSERT SUKIENGIAMSAT(NguoiDungId,LoaiSuKien,MucDo,NoiDung) VALUES(?,N'Dữ liệu nhập lỗi',1,?)",
-                user["Id"],
-                f"Nhập kết quả theo lô có {len(errors)} dòng sai",
-            )
-    return {"saved": len(prepared), "errors": errors}
-
-
 @router.delete("/api/results/{identity}")
 def delete_result(identity: int, user: dict = Depends(csrf)):
     role(user, "canbo")
@@ -533,20 +392,15 @@ def delete_result(identity: int, user: dict = Depends(csrf)):
         require_step(cursor, "1.1", user)
         result = one_row(
             cursor.execute(
-                "SELECT k.MaHV,k.NamHoc,h.DonVi FROM KETQUAHTRL k WITH (UPDLOCK) "
+                "SELECT k.MaHV,k.NamHoc,k.HocKy,h.DonVi FROM KETQUAHTRL k WITH (UPDLOCK) "
                 "JOIN HOCVIEN h ON h.MaHV=k.MaHV WHERE k.Id=?",
                 identity,
             )
         )
         if not result or result["DonVi"] != user["PhamViDonVi"]:
             fail("Không tìm thấy kết quả trong đơn vị", 404)
-        if cursor.execute(
-            "SELECT 1 FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId "
-            "WHERE c.MaHV=? AND d.NamHoc=?",
-            result["MaHV"],
-            result["NamHoc"],
-        ).fetchone():
-            fail("Kết quả đã dùng trong danh sách nguồn hoặc yêu cầu thu thập", 409)
+        if (result["NamHoc"], result["HocKy"]) in used_periods(cursor, result["MaHV"]):
+            fail("Kết quả đã dùng trong danh sách nguồn, không thể xóa", 409)
         cursor.execute("DELETE KETQUAHTRL WHERE Id=?", identity)
         audit(cursor, user, "DELETE", "KETQUAHTRL", str(identity), result["MaHV"])
     return {"ok": True}
@@ -555,12 +409,12 @@ def delete_result(identity: int, user: dict = Depends(csrf)):
 @router.get("/api/source-lists")
 def source_lists(user: dict = Depends(session)):
     role(user, "canbo", "chiuy", "tochuc")
-    query = "SELECT d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.TrangThaiDuyet,d.YKien,d.PhienBan,COUNT(c.Id) AS SoHocVien,STRING_AGG(CONVERT(NVARCHAR(MAX),c.MaHV),N',') AS MaHVList FROM DSNGUON d LEFT JOIN CT_DSNGUON c ON c.DsNguonId=d.Id"
+    query = "SELECT d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.HocKyXet,d.TrangThaiDuyet,d.YKien,d.PhienBan,COUNT(c.Id) AS SoHocVien,STRING_AGG(CONVERT(NVARCHAR(MAX),c.MaHV),N',') AS MaHVList FROM DSNGUON d LEFT JOIN CT_DSNGUON c ON c.DsNguonId=d.Id"
     params = []
     if user["MaNhom"] != "tochuc":
         query += " WHERE d.DonVi=?"
         params.append(user["PhamViDonVi"])
-    query += " GROUP BY d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.TrangThaiDuyet,d.YKien,d.PhienBan ORDER BY d.Id DESC"
+    query += " GROUP BY d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.HocKyXet,d.TrangThaiDuyet,d.YKien,d.PhienBan ORDER BY d.Id DESC"
     with connect() as connection:
         return all_rows(connection.cursor().execute(query, *params))
 
@@ -572,7 +426,7 @@ def print_source_list(identity: int, user: dict = Depends(session)):
         cursor = connection.cursor()
         source = one_row(
             cursor.execute(
-                "SELECT TenDot,DonVi,NamHoc,NgayLap,NgayDuyet,TrangThaiDuyet,YKien "
+                "SELECT TenDot,DonVi,NamHoc,HocKyXet,NgayLap,NgayDuyet,TrangThaiDuyet,YKien "
                 "FROM DSNGUON WHERE Id=?",
                 identity,
             )
@@ -637,8 +491,8 @@ def update_source_list(cursor, identity: int, data: dict, user: dict):
     role(user, "canbo")
     require_step(cursor, "1.2", user)
     codes = [
-        code.strip()
-        for code in str(data.get("MaHVList", "")).split(",")
+        student_code(code.strip())
+        for code in text(data, "MaHVList", 20000).split(",")
         if code.strip()
     ]
     if not codes or len(set(codes)) != len(codes):
@@ -651,7 +505,7 @@ def update_source_list(cursor, identity: int, data: dict, user: dict):
     version = bytes.fromhex(version_hex)
     current = one_row(
         cursor.execute(
-            "SELECT DonVi,NamHoc,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK) WHERE Id=?",
+            "SELECT DonVi,NamHoc,HocKyXet,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK) WHERE Id=?",
             identity,
         )
     )
@@ -661,7 +515,9 @@ def update_source_list(cursor, identity: int, data: dict, user: dict):
         fail("Danh sách đã duyệt không thể sửa")
     if current["PhienBan"] != version_hex:
         fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
-    validate_source_candidates(cursor, codes, current["NamHoc"], user)
+    validate_source_candidates(
+        cursor, codes, current["NamHoc"], user, current["HocKyXet"]
+    )
     cursor.execute("DELETE CT_DSNGUON WHERE DsNguonId=?", identity)
     cursor.executemany(
         "INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(?,?)",
@@ -710,12 +566,14 @@ def delete_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
 
 
 @router.get("/api/candidates")
-def candidates(year: str, unit: str | None = None, user: dict = Depends(session)):
+def candidates(
+    year: str, unit: str | None = None, semester: int = 1, user: dict = Depends(session)
+):
     role(user, "canbo", "chiuy", "tochuc")
     from ..services.source import assess
 
     with connect() as connection:
-        return assess(connection.cursor(), year, user, unit)
+        return assess(connection.cursor(), year, user, unit, semester)
 
 
 @router.post("/api/actions/{code}")

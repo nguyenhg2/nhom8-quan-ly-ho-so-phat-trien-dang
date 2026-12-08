@@ -61,12 +61,46 @@ def ok(response):
     return response.json()
 
 
+def test_demo_roster_has_all_courses_and_history(clients):
+    from collections import Counter
+
+    tc, cb, hv, admin = [clients[k] for k in ("tochuc", "canbo", "hocvien", "quantri")]
+    roster = ok(tc.get("/api/students"))
+    assert Counter(x["KhoaHoc"] for x in roster) == dict(
+        K58=200, K59=200, K60=200, K61=200
+    )
+    assert all(
+        x["NgaySinh"] and len(x["HoTen"].split()) >= 2 and x["Lop"] and x["Email"]
+        for x in roster
+    )
+    for course in ("K58", "K59", "K60", "K61"):
+        rows = ok(tc.get("/api/students", params={"cohort": course}))
+        assert len(rows) == 200 and all(x["KhoaHoc"] == course for x in rows)
+    for student in (roster[0], roster[230], roster[-1]):
+        assert ok(tc.get("/api/students", params={"q": student["MaHV"]}))[0] == student
+    assert len(ok(cb.get("/api/students"))) < 200
+    assert len(ok(hv.get("/api/students"))) == 1
+    assert ok(cb.get("/api/students", params={"unit": "Hệ 3"})) == []
+    assert len(ok(admin.get("/api/users"))) == 40
+    with connect() as connection:
+        cursor = connection.cursor()
+        assert cursor.execute("SELECT COUNT(*) FROM KETQUAHTRL").fetchval() == 4720
+        assert cursor.execute("SELECT COUNT(*) FROM GIAYCNBD").fetchval() == 17
+        assert cursor.execute("SELECT COUNT(*) FROM DSNGUON").fetchval() == 34
+        assert (
+            cursor.execute(
+                "SELECT COUNT(*) FROM KETQUAHTRL WHERE DiemTB NOT BETWEEN 0 AND 4 OR DiemChiHuy NOT BETWEEN 0 AND 4"
+            ).fetchval()
+            == 0
+        )
+
+
 def test_source_decisions_and_approval(clients):
     cb, cy = clients["canbo"], clients["chiuy"]
     data = ok(cb.get("/api/candidates?year=2026-2027"))
-    assert data["summary"][0]["ChiTieu"] == 4
-    assert data["summary"][0]["TrongNguon"] == 1
-    assert data["summary"][0]["ConThieu"] == 3
+    assert data["summary"][0]["ChiTieu"] == 12
+    assert data["summary"][0]["TrongNguon"] == 3
+    assert data["summary"][0]["ConThieu"] == 9
     assert all(x["DonVi"] == "Đại đội 159, Tiểu đoàn 1" for x in data["items"])
     assert next(x for x in data["items"] if x["MaHV"] == "202301210")["GiamDiem"]
     assert not any(
@@ -84,6 +118,7 @@ def test_source_decisions_and_approval(clients):
         DonVi="Đại đội 159, Tiểu đoàn 1",
         NamHoc="2026-2027",
         NgayLap="2026-12-08",
+        HocKyXet=1,
         MaHVList=target,
     )
     assert post(cy, "/api/actions/1.2", payload).status_code == 403
@@ -135,7 +170,14 @@ def test_students_privacy_and_session_audit(clients):
         post(
             admin,
             "/api/students",
-            dict(MaHV="202399901", HoTen="Trần An", DonVi="Hệ 3"),
+            dict(
+                MaHV="202399901",
+                HoTen="Trần An",
+                DonVi="Hệ 3",
+                Lop="DKNN",
+                KhoaHoc="K59",
+                NgaySinh="2004-03-15",
+            ),
         )
     )
     assert (
@@ -213,7 +255,7 @@ def test_students_privacy_and_session_audit(clients):
 def test_reports_permissions_and_removed_modules(clients):
     admin, cb, cy, tc = [clients[x] for x in ("quantri", "canbo", "chiuy", "tochuc")]
     rows = ok(tc.get("/api/reports?year=2026-2027"))
-    assert len(rows) > 1 and sum(x["SoHocVien"] for x in rows) == 18
+    assert len(rows) > 1 and sum(x["SoHocVien"] for x in rows) == 800
     assert len(ok(cb.get("/api/reports?year=2026-2027"))) == 1
     export = cb.get("/api/reports/export?year=2026-2027")
     assert export.status_code == 200 and "Nguyễn Minh Quân" not in export.text
@@ -242,7 +284,7 @@ def test_reports_permissions_and_removed_modules(clients):
             "/api/plans",
             dict(
                 TenKeHoach="Kế hoạch thử",
-                NamHoc="2026-2027",
+                NamHoc="2028-2029",
                 DonVi="Đại đội 159, Tiểu đoàn 1",
                 ChiTieuNguon=2,
             ),
@@ -254,7 +296,7 @@ def test_reports_permissions_and_removed_modules(clients):
             f"/api/plans/{identity}",
             dict(
                 TenKeHoach="Kế hoạch sửa",
-                NamHoc="2026-2027",
+                NamHoc="2028-2029",
                 DonVi="Đại đội 159, Tiểu đoàn 1",
                 ChiTieuNguon=3,
             ),
@@ -275,9 +317,9 @@ def test_results_import_and_encryption(clients):
                 rows=[
                     dict(
                         MaHV="202301207",
-                        NamHoc="2025-2026",
+                        NamHoc="2023-2024",
                         HocKy=2,
-                        DiemTB=8,
+                        DiemTB=3.2,
                         XepLoaiHT="Giỏi",
                         XepLoaiRL="Tốt",
                         HinhThucKyLuat="Khiển trách",
@@ -286,7 +328,7 @@ def test_results_import_and_encryption(clients):
                         MaHV="202201202",
                         NamHoc="2026-2027",
                         HocKy=1,
-                        DiemTB=8,
+                        DiemTB=3.2,
                         XepLoaiHT="Giỏi",
                         XepLoaiRL="Tốt",
                     ),
@@ -299,15 +341,34 @@ def test_results_import_and_encryption(clients):
         cipher = (
             connection.cursor()
             .execute(
-                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV='202301207' AND NamHoc='2025-2026'"
+                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV='202301207' AND NamHoc='2023-2024' AND HocKy=2"
             )
             .fetchval()
         )
         assert (
             isinstance(cipher, bytes) and "Khiển trách".encode("utf-16le") not in cipher
         )
+    record = next(
+        x
+        for x in ok(cb.get("/api/students/202301207/results"))
+        if x["NamHoc"] == "2023-2024" and x["HocKy"] == 2
+    )
+    ok(
+        patch(
+            cb,
+            f"/api/results/{record['Id']}",
+            dict(DiemTB=3.2, XepLoaiRL="Tốt", HinhThucKyLuat=""),
+        )
+    )
+    with connect() as connection:
+        assert (
+            connection.cursor()
+            .execute("SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE Id=?", record["Id"])
+            .fetchval()
+            == cipher
+        )
     rows = ok(cb.get("/api/students/202301207/results"))
-    assert rows[0]["DiemTB"] == 8.4
+    assert rows[0]["DiemTB"] <= 4
 
 
 def test_configuration_crud_and_accounts(clients):
@@ -315,12 +376,12 @@ def test_configuration_crud_and_accounts(clients):
     criteria = dict(
         TenDot="Tiêu chí thử",
         NamHoc="2027-2028",
-        DiemToiThieu=7,
-        DiemChiHuyToiThieu=6,
+        DiemToiThieu=2.5,
+        DiemChiHuyToiThieu=2.5,
         XepLoaiRLToiThieu="Tốt",
     )
     identity = ok(post(tc, "/api/criteria", criteria))["id"]
-    ok(patch(tc, f"/api/criteria/{identity}", {**criteria, "DiemToiThieu": 8}))
+    ok(patch(tc, f"/api/criteria/{identity}", {**criteria, "DiemToiThieu": 3.2}))
     ok(delete(tc, f"/api/criteria/{identity}"))
     plan = dict(
         TenKeHoach="Kế hoạch xóa", NamHoc="2027-2028", DonVi="Hệ 3", ChiTieuNguon=3
@@ -379,8 +440,8 @@ def test_unit_choices_and_correction_owner(clients):
                 MaHV="202301201",
                 BangDuLieu="HOCVIEN",
                 KhoaBanGhi="202301201",
-                TruongDuLieu="KhoaHoc",
-                NoiDungDeNghi="K59A",
+                TruongDuLieu="Lop",
+                NoiDungDeNghi="CNTT3B",
                 LyDo="Kiểm tra người duyệt",
             ),
         )
@@ -401,9 +462,21 @@ def test_result_crud_keeps_selected_subject(clients):
     cb, cy = clients["canbo"], clients["chiuy"]
     codes = ("202399941", "202399942")
     for code, name in zip(codes, ("Nguyễn Minh Phúc", "Trần Minh Châu")):
-        ok(post(cb, "/api/students", dict(MaHV=code, HoTen=name)))
+        ok(
+            post(
+                cb,
+                "/api/students",
+                dict(
+                    MaHV=code,
+                    HoTen=name,
+                    Lop="CNTT3",
+                    KhoaHoc="K59",
+                    NgaySinh="2004-05-20",
+                ),
+            )
+        )
     data = dict(
-        NamHoc="2028-2029", HocKy=1, DiemTB=8, XepLoaiHT="Giỏi", XepLoaiRL="Tốt"
+        NamHoc="2026-2027", HocKy=1, DiemTB=3.2, XepLoaiHT="Giỏi", XepLoaiRL="Tốt"
     )
     assert (
         post(
@@ -426,10 +499,10 @@ def test_result_crud_keeps_selected_subject(clients):
         )
     assert patch(cy, f"/api/results/{first['Id']}", data).status_code == 403
     assert post(cb, "/api/students/202201202/results", data).status_code == 403
-    ok(patch(cb, f"/api/results/{first['Id']}", {**data, "DiemTB": 9}))
+    ok(patch(cb, f"/api/results/{first['Id']}", {**data, "DiemTB": 3.4}))
     assert ok(cb.get(f"/api/students/{codes[0]}/results"))[0]["Id"] == first["Id"]
-    assert ok(cb.get(f"/api/students/{codes[0]}/results"))[0]["DiemTB"] == 9
-    assert ok(cb.get(f"/api/students/{codes[1]}/results"))[0]["DiemTB"] == 8
+    assert ok(cb.get(f"/api/students/{codes[0]}/results"))[0]["DiemTB"] == 3.4
+    assert ok(cb.get(f"/api/students/{codes[1]}/results"))[0]["DiemTB"] == 3.2
     ok(delete(cb, f"/api/results/{first['Id']}"))
     assert len(ok(cb.get(f"/api/students/{codes[1]}/results"))) == 1
     ok(delete(cb, f"/api/results/{second['Id']}"))
@@ -464,7 +537,7 @@ def test_standalone_sql_installer():
         with connect(database) as connection:
             cursor = connection.cursor()
             assert cursor.execute("SELECT COUNT(*) FROM sys.tables").fetchval() == 16
-            assert cursor.execute("SELECT COUNT(*) FROM HOCVIEN").fetchval() == 18
+            assert cursor.execute("SELECT COUNT(*) FROM HOCVIEN").fetchval() == 800
             assert cursor.execute("SELECT COUNT(*) FROM QUYEN").fetchval() == 4
             assert cursor.execute("SELECT OBJECT_ID('DANGVIEN')").fetchval() is None
     finally:
@@ -474,3 +547,313 @@ def test_standalone_sql_installer():
                     f"ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"
                 )
                 connection.cursor().execute(f"DROP DATABASE [{database}]")
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"HoTen": "Anh"},
+        {"HoTen": "Nguyễn 123"},
+        {"HoTen": 123},
+        {"Lop": ""},
+        {"Lop": "A" * 41},
+        {"KhoaHoc": "K58"},
+        {"NgaySinh": "2027-01-01"},
+        {"NgaySinh": "2023-01-01"},
+        {"NgaySinh": "1800-01-01"},
+        {"NgaySinh": "2004-02-30"},
+        {"Email": "anh@"},
+        {"Email": ["a@b.vn"]},
+        {"MaHV": "20231234"},
+        {"MaHV": 202399951},
+        {"DonVi": "Đại đội 259, Tiểu đoàn 2"},
+    ],
+)
+def test_student_input_matches_csv_validation(clients, changed):
+    cb = clients["canbo"]
+    data = dict(
+        MaHV="202399951",
+        HoTen="Nguyễn Minh Phúc",
+        NgaySinh="2004-05-20",
+        Lop="CNTT3",
+        KhoaHoc="K59",
+        Email="phuc@example.test",
+    )
+    data.update(changed)
+    assert post(cb, "/api/students", data).status_code in (400, 403)
+    result = ok(post(cb, "/api/students/bulk", {"rows": [data]}))
+    assert (
+        result["saved"] == 0
+        and result["errors"][0]["row"] == 1
+        and result["errors"][0]["error"]
+    )
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"DiemTB": -0.1},
+        {"DiemTB": 4.01},
+        {"DiemTB": "NaN"},
+        {"DiemTB": "Infinity"},
+        {"DiemTB": True},
+        {"DiemTB": 3.141},
+        {"DiemChiHuy": 4.1},
+        {"DiemChiHuy": "NaN"},
+        {"XepLoaiHT": "Xuất sắc"},
+        {"XepLoaiRL": "Sai"},
+        {"HocKy": 1.5},
+        {"HocKy": 3},
+        {"HocKy": True},
+        {"NamHoc": "2026-2028"},
+        {"NamHoc": "2029-2030"},
+        {"NamHoc": "2022-2023"},
+        {"KyLuatDen": "2026-02-30"},
+        {"HinhThucKyLuat": "a" * 301},
+    ],
+)
+def test_result_input_rejects_invalid_numbers_and_periods(clients, changed):
+    cb = clients["canbo"]
+    code = "202399952"
+    if not ok(cb.get("/api/students", params={"q": code})):
+        ok(
+            post(
+                cb,
+                "/api/students",
+                dict(
+                    MaHV=code,
+                    HoTen="Trần Minh Châu",
+                    Lop="CNTT3",
+                    KhoaHoc="K59",
+                    NgaySinh="2004-07-20",
+                ),
+            )
+        )
+    data = dict(
+        MaHV=code,
+        NamHoc="2026-2027",
+        HocKy=1,
+        DiemTB=3.2,
+        DiemChiHuy=3.0,
+        XepLoaiRL="Tốt",
+    )
+    data.update(changed)
+    assert post(cb, f"/api/students/{code}/results", data).status_code == 400
+    result = ok(post(cb, "/api/results/bulk", {"rows": [data]}))
+    assert result["saved"] == 0 and result["errors"][0]["error"]
+    assert ok(cb.get(f"/api/students/{code}/results")) == []
+
+
+def test_three_latest_semesters_and_approval_locks(clients):
+    from app.services.source import period_window
+
+    cb, cy = clients["canbo"], clients["chiuy"]
+    code = "202399950"
+    ok(
+        post(
+            cb,
+            "/api/students",
+            dict(
+                MaHV=code,
+                HoTen="Lê Hoàng Minh",
+                Lop="CNTT3",
+                KhoaHoc="K59",
+                NgaySinh="2004-05-20",
+            ),
+        )
+    )
+
+    def put(year, semester, **extra):
+        return post(
+            cb,
+            "/api/actions/1.1",
+            dict(
+                MaHV=code,
+                NamHoc=year,
+                HocKy=semester,
+                DiemTB=4,
+                DiemChiHuy=3.5,
+                XepLoaiRL="Tốt",
+                **extra,
+            ),
+        )
+
+    def candidate(semester=1):
+        return next(
+            x
+            for x in ok(
+                cb.get(
+                    "/api/candidates",
+                    params={"year": "2026-2027", "semester": semester},
+                )
+            )["items"]
+            if x["MaHV"] == code
+        )
+
+    assert period_window("2026-2027", 2) == [
+        dict(NamHoc="2026-2027", HocKy=2),
+        dict(NamHoc="2026-2027", HocKy=1),
+        dict(NamHoc="2025-2026", HocKy=2),
+    ]
+    for year, semester in [("2024-2025", 2), ("2025-2026", 1), ("2026-2027", 1)]:
+        ok(put(year, semester))
+    x = candidate()
+    assert not x["eligible"] and x["SoHocKy"] == 2 and x["DiemTB"] is None
+    ok(
+        post(
+            cb,
+            "/api/actions/1.1",
+            dict(
+                MaHV=code,
+                NamHoc="2025-2026",
+                HocKy=2,
+                DiemTB=2.4,
+                DiemChiHuy=3.5,
+                XepLoaiRL="Tốt",
+            ),
+        )
+    )
+    x = candidate()
+    assert (
+        x["SoHocKy"] == 3
+        and x["DiemTB"] > 3.4
+        and not x["eligible"]
+        and "HK2 · 2025-2026" in x["LyDo"]
+    )
+    middle = next(
+        x
+        for x in ok(cb.get(f"/api/students/{code}/results"))
+        if x["NamHoc"] == "2025-2026" and x["HocKy"] == 2
+    )
+    valid = dict(DiemTB=2.5, DiemChiHuy=2.5, XepLoaiRL="Khá")
+    ok(patch(cb, f"/api/results/{middle['Id']}", valid))
+    assert candidate()["eligible"] and not candidate(2)["eligible"]
+    for invalid in (
+        {"DiemChiHuy": 2.4},
+        {"XepLoaiRL": "Trung bình"},
+        {"DiemChiHuy": None},
+    ):
+        ok(patch(cb, f"/api/results/{middle['Id']}", {**valid, **invalid}))
+        assert not candidate()["eligible"]
+    ok(patch(cb, f"/api/results/{middle['Id']}", valid))
+    source = dict(
+        TenDot="Kiểm tra đúng 3 kỳ",
+        DonVi="Đại đội 159, Tiểu đoàn 1",
+        NamHoc="2026-2027",
+        HocKyXet=1,
+        NgayLap="2026-12-08",
+        MaHVList=code,
+    )
+    identity = ok(post(cb, "/api/actions/1.2", source))["list_id"]
+    ok(patch(cb, f"/api/results/{middle['Id']}", {**valid, "DiemTB": 2.4}))
+    assert (
+        post(
+            cy, "/api/actions/1.3", dict(DsNguonId=identity, KetQua="Thông qua")
+        ).status_code
+        == 400
+    )
+    ok(patch(cb, f"/api/results/{middle['Id']}", valid))
+    ok(post(cy, "/api/actions/1.3", dict(DsNguonId=identity, KetQua="Thông qua")))
+    results = ok(cb.get(f"/api/students/{code}/results"))
+    for result in results[:3]:
+        assert result["DaKhoa"] and not result["ChoPhepXoa"]
+        assert patch(cb, f"/api/results/{result['Id']}", valid).status_code == 409
+        assert delete(cb, f"/api/results/{result['Id']}").status_code == 409
+    older = results[-1]
+    assert not older["DaKhoa"] and older["ChoPhepXoa"]
+    ok(delete(cb, f"/api/results/{older['Id']}"))
+    assert delete(cb, f"/api/students/{code}").status_code == 409
+    assert candidate()["TrongNguon"]
+
+
+def test_invalid_configuration_and_correction_fields(clients):
+    tc, hv, admin = clients["tochuc"], clients["hocvien"], clients["quantri"]
+    criterion = dict(
+        TenDot="Ràng buộc",
+        NamHoc="2027-2028",
+        DiemToiThieu=2.5,
+        DiemChiHuyToiThieu=2.5,
+        XepLoaiRLToiThieu="Khá",
+    )
+    for changed in (
+        {"DiemToiThieu": 7},
+        {"DiemChiHuyToiThieu": "NaN"},
+        {"NamHoc": "2027-2029"},
+        {"XepLoaiRLToiThieu": "Sai"},
+        {"TenDot": "a" * 101},
+    ):
+        assert post(tc, "/api/criteria", {**criterion, **changed}).status_code == 400
+    plan = dict(TenKeHoach="Kế hoạch", NamHoc="2028-2029", DonVi="Hệ 3", ChiTieuNguon=3)
+    for changed in (
+        {"ChiTieuNguon": 1.2},
+        {"ChiTieuNguon": -1},
+        {"ChiTieuNguon": True},
+        {"ChiTieuNguon": 2**32},
+        {"DonVi": "Không tồn tại"},
+    ):
+        assert post(tc, "/api/plans", {**plan, **changed}).status_code == 400
+    for column, value in [
+        ("HoTen", "Tên123"),
+        ("NgaySinh", "2028-01-01"),
+        ("KhoaHoc", "K58"),
+        ("Lop", "a" * 41),
+    ]:
+        assert (
+            post(
+                hv,
+                "/api/corrections",
+                dict(
+                    MaHV="202301201",
+                    BangDuLieu="HOCVIEN",
+                    KhoaBanGhi="202301201",
+                    TruongDuLieu=column,
+                    NoiDungDeNghi=value,
+                    LyDo="Cập nhật",
+                ),
+            ).status_code
+            == 400
+        )
+    account = dict(
+        TenDangNhap="invalidtest",
+        HoTen="Nguyễn Minh Anh",
+        MaNhom="canbo",
+        PhamViDonVi="Hệ 3",
+        MatKhau="Example@12345",
+    )
+    for changed in (
+        {"HoTen": True},
+        {"MaNhom": []},
+        {"PhamViDonVi": "Không tồn tại"},
+        {"MatKhau": "a" * 201},
+    ):
+        assert post(admin, "/api/users", {**account, **changed}).status_code == 400
+
+
+def test_account_keeps_password_exactly_as_entered(clients):
+    password = "  Example@12345  "
+    ok(
+        post(
+            clients["quantri"],
+            "/api/users",
+            dict(
+                TenDangNhap="passwordspaces",
+                HoTen="Nguyễn Minh Anh",
+                MaNhom="tochuc",
+                MatKhau=password,
+            ),
+        )
+    )
+    with TestClient(app) as client:
+        assert (
+            client.post(
+                "/api/login", json=dict(username="passwordspaces", password=password)
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/login",
+                json=dict(username="passwordspaces", password=password.strip()),
+            ).status_code
+            == 401
+        )

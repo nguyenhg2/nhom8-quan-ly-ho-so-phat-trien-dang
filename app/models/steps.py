@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 
-def field(name, label, kind="text", required=True, options=None):
-    value = {"name": name, "label": label, "type": kind, "required": required}
+def field(name, label, kind="text", required=True, options=None, **limits):
+    value = {"name": name, "label": label, "type": kind, "required": required, **limits}
     if options:
         value["options"] = options
     return value
@@ -15,18 +15,27 @@ STEPS = [
         "role": "canbo",
         "fields": [
             field("MaHV", "Mã học viên"),
-            field("NamHoc", "Năm học"),
+            field("NamHoc", "Năm học", pattern=r"20\d{2}-20\d{2}", maxlength=9),
             field("HocKy", "Học kỳ", "select", options=["1", "2"]),
-            field("DiemTB", "Điểm trung bình", "number"),
-            field("XepLoaiHT", "Xếp loại học tập"),
+            field("DiemTB", "Điểm học tập (hệ 4)", "number", min=0, max=4, step="0.01"),
             field(
                 "XepLoaiRL",
                 "Xếp loại rèn luyện",
                 "select",
                 options=["Xuất sắc", "Tốt", "Khá", "Trung bình", "Yếu"],
             ),
-            field("DiemChiHuy", "Điểm năng lực chỉ huy", "number", False),
-            field("HinhThucKyLuat", "Hình thức kỷ luật", "textarea", False),
+            field(
+                "DiemChiHuy",
+                "Điểm năng lực chỉ huy (hệ 4)",
+                "number",
+                False,
+                min=0,
+                max=4,
+                step="0.01",
+            ),
+            field(
+                "HinhThucKyLuat", "Hình thức kỷ luật", "textarea", False, maxlength=300
+            ),
             field("KyLuatDen", "Kỷ luật đến ngày", "date", False),
         ],
     },
@@ -35,8 +44,9 @@ STEPS = [
         "title": "Lập danh sách nguồn",
         "role": "canbo",
         "fields": [
-            field("TenDot", "Tên đợt xét"),
-            field("NamHoc", "Năm học"),
+            field("TenDot", "Tên đợt xét", maxlength=100),
+            field("NamHoc", "Năm học", pattern=r"20\d{2}-20\d{2}", maxlength=9),
+            field("HocKyXet", "Học kỳ xét", "select", options=["1", "2"]),
             field("DonVi", "Đơn vị"),
             field("NgayLap", "Ngày lập", "date"),
             field("MaHVList", "Mã học viên đề xuất, phân cách dấu phẩy", "textarea"),
@@ -63,7 +73,7 @@ STEPS = [
         "role": "canbo",
         "fields": [
             field("MaHV", "Mã học viên"),
-            field("SoGiay", "Số giấy"),
+            field("SoGiay", "Số giấy", maxlength=80),
             field("NgayCap", "Ngày cấp", "date"),
         ],
     },

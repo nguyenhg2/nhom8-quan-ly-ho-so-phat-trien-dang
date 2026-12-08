@@ -7,6 +7,7 @@ from ..repositories.database import (
     transaction,
     vietnamese_name_order,
 )
+from ..services.validation import account_details, text
 from ..services.security import password_hash
 from ..services.workflow import audit, fail, verify_audit, student_row
 from fastapi import APIRouter
@@ -98,31 +99,20 @@ def edit_user(identity: int, data: dict, user: dict = Depends(csrf)):
     role(user, "quantri")
     if identity == user["Id"]:
         fail("Không thể tự sửa vai trò hoặc phạm vi của tài khoản đang đăng nhập")
-    name = str(data.get("HoTen") or "").strip()
-    group = data.get("MaNhom")
-    unit = str(data.get("PhamViDonVi") or "").strip() or None
-    student = str(data.get("MaHV") or "").strip() or None
-    password = str(data.get("MatKhau") or "")
-    if (
-        not name
-        or len(name) > 100
-        or group not in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
-    ):
-        fail("Họ tên hoặc vai trò không hợp lệ")
-    if group in ("canbo", "chiuy") and (not unit or len(unit) > 40):
-        fail("Cán bộ và chi ủy cần đơn vị quản lý hợp lệ")
-    if group == "hocvien" and not student:
-        fail("Tài khoản học viên cần mã học viên")
-    if password and len(password) < 12:
-        fail("Mật khẩu mới cần ít nhất 12 ký tự")
-    unit = unit if group in ("canbo", "chiuy") else None
-    student = student if group == "hocvien" else None
+    name, group, unit, student, password = account_details(data)
     with transaction() as connection:
         cursor = connection.cursor()
         if not cursor.execute(
             "SELECT 1 FROM NGUOIDUNG WHERE Id=?", identity
         ).fetchone():
             fail("Không tìm thấy tài khoản", 404)
+        if (
+            unit
+            and not cursor.execute(
+                "SELECT 1 FROM HOCVIEN WHERE DonVi=?", unit
+            ).fetchone()
+        ):
+            fail("Đơn vị quản lý không tồn tại")
         if (
             student
             and not cursor.execute(
@@ -208,32 +198,25 @@ def decide_correction(identity: int, data: dict, user: dict = Depends(csrf)):
 @router.post("/api/users")
 def add_user(data: dict, user: dict = Depends(csrf)):
     role(user, "quantri")
-    username = str(data.get("TenDangNhap", "")).strip()
-    password = str(data.get("MatKhau", ""))
-    group = data.get("MaNhom")
-    name = str(data.get("HoTen") or username).strip()
-    unit = str(data.get("PhamViDonVi") or "").strip() or None
-    student = str(data.get("MaHV") or "").strip() or None
-    if (
-        not re.fullmatch(r"[a-zA-Z0-9_.-]{3,80}", username)
-        or len(password) < 12
-        or group not in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
-        or not name
-        or len(name) > 100
-    ):
-        fail("Tên đăng nhập, họ tên, mật khẩu hoặc vai trò không hợp lệ")
-    if group in ("canbo", "chiuy") and (not unit or len(unit) > 40):
-        fail("Cần đơn vị quản lý hợp lệ")
-    if group == "hocvien" and not student:
-        fail("Cần đơn vị hoặc mã học viên theo vai trò")
-    unit = unit if group in ("canbo", "chiuy") else None
-    student = student if group == "hocvien" else None
+    username = text(data, "TenDangNhap", 80)
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{3,80}", username):
+        fail(
+            "Tên đăng nhập gồm 3–80 ký tự chữ, số, dấu chấm, gạch ngang hoặc gạch dưới"
+        )
+    name, group, unit, student, password = account_details(data, creating=True)
     with transaction() as connection:
         cursor = connection.cursor()
         if cursor.execute(
             "SELECT 1 FROM NGUOIDUNG WHERE TenDangNhap=?", username
         ).fetchone():
             fail("Tên đăng nhập đã tồn tại", 409)
+        if (
+            unit
+            and not cursor.execute(
+                "SELECT 1 FROM HOCVIEN WHERE DonVi=?", unit
+            ).fetchone()
+        ):
+            fail("Đơn vị quản lý không tồn tại")
         if (
             student
             and not cursor.execute(

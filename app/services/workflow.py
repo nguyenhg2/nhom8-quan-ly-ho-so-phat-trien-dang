@@ -5,44 +5,21 @@ import json
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
+from .validation import (
+    fail,
+    value,
+    as_date,
+    as_int,
+    text,
+    school_year,
+    checked_result,
+    student_code,
+)
 
 from ..repositories.database import one_row
 from ..models.steps import STEP_BY_CODE
 
 ENCRYPT = "ENCRYPTBYKEY(KEY_GUID('HoSoAES'),CONVERT(NVARCHAR(MAX),?),1,CONVERT(VARBINARY(128),?))"
-
-
-def fail(message: str, status: int = 400):
-    raise HTTPException(status_code=status, detail=message)
-
-
-def value(data: dict, key: str, required: bool = True):
-    item = data.get(key)
-    if item is None or isinstance(item, str) and not item.strip():
-        if required:
-            fail(f"Thiếu trường {key}")
-        return None
-    return item.strip() if isinstance(item, str) else item
-
-
-def as_date(data: dict, key: str, required: bool = True) -> date | None:
-    item = value(data, key, required)
-    if item is None:
-        return None
-    try:
-        return date.fromisoformat(item)
-    except (TypeError, ValueError):
-        fail(f"Ngày {key} không hợp lệ")
-
-
-def as_int(data: dict, key: str) -> int:
-    try:
-        number = int(value(data, key))
-        if str(number) != str(value(data, key)).strip():
-            raise ValueError
-        return number
-    except (ValueError, TypeError):
-        fail(f"{key} phải là số nguyên")
 
 
 def row(cursor, sql, *args):
@@ -206,22 +183,39 @@ def perform(cursor, code: str, data: dict, user: dict) -> dict:
 
 
 def create_source(cursor, data: dict, user: dict) -> dict:
-    unit = value(data, "DonVi")
+    unit = text(data, "DonVi", 40)
     if unit != user["PhamViDonVi"]:
         fail("Chỉ được lập danh sách cho đơn vị của mình", 403)
     codes = [
-        item.strip() for item in value(data, "MaHVList").split(",") if item.strip()
+        student_code(item.strip())
+        for item in text(data, "MaHVList", 20000).split(",")
+        if item.strip()
     ]
     if not codes or len(set(codes)) != len(codes):
         fail("Danh sách mã học viên phải có ít nhất một mã và không trùng")
-    year = value(data, "NamHoc")
-    validate_source_candidates(cursor, codes, year, user)
-    cursor.execute(
-        "INSERT DSNGUON(TenDot,DonVi,NamHoc,NgayLap,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?)",
-        value(data, "TenDot"),
+    year = school_year(text(data, "NamHoc", 9))
+    semester = as_int({"HocKy": data.get("HocKyXet", 1)}, "HocKy")
+    if semester not in (1, 2):
+        fail("Học kỳ xét phải là 1 hoặc 2")
+    day = as_date(data, "NgayLap", future=False)
+    if not date(int(year[:4]), 9, 1) <= day <= date(int(year[5:]), 8, 31):
+        fail("Ngày lập phải thuộc năm học đã chọn")
+    validate_source_candidates(cursor, codes, year, user, semester)
+    name = text(data, "TenDot", 100)
+    if cursor.execute(
+        "SELECT 1 FROM DSNGUON WHERE DonVi=? AND NamHoc=? AND TenDot=?",
         unit,
         year,
-        as_date(data, "NgayLap"),
+        name,
+    ).fetchone():
+        fail("Tên đợt đã tồn tại trong đơn vị và năm học này", 409)
+    cursor.execute(
+        "INSERT DSNGUON(TenDot,DonVi,NamHoc,NgayLap,HocKyXet,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
+        name,
+        unit,
+        year,
+        day,
+        semester,
         user["TenDangNhap"],
     )
     list_id = cursor.fetchone()[0]
@@ -233,13 +227,12 @@ def create_source(cursor, data: dict, user: dict) -> dict:
     return {"ok": True, "list_id": list_id, "count": len(codes)}
 
 
-REVIEW_RANK = {"Yếu": 0, "Trung bình": 1, "Khá": 2, "Tốt": 3, "Xuất sắc": 4}
-
-
-def validate_source_candidates(cursor, codes: list[str], year: str, user: dict):
+def validate_source_candidates(
+    cursor, codes: list[str], year: str, user: dict, semester=1
+):
     from .source import assess
 
-    result = assess(cursor, year, user)
+    result = assess(cursor, year, user, semester=semester)
     by_code = {item["MaHV"]: item for item in result["items"]}
     for code in codes:
         if code not in by_code:
@@ -271,16 +264,17 @@ def approve_source(cursor, data: dict, user: dict) -> dict:
                 "SELECT MaHV FROM CT_DSNGUON WHERE DsNguonId=?", list_id
             ).fetchall()
         ]
-        year = cursor.execute(
-            "SELECT NamHoc FROM DSNGUON WHERE Id=?", list_id
-        ).fetchval()
-        validate_source_candidates(cursor, codes, year, user)
-    if status == 2 and not value(data, "YKien", False):
+        period = row(cursor, "SELECT NamHoc,HocKyXet FROM DSNGUON WHERE Id=?", list_id)
+        validate_source_candidates(
+            cursor, codes, period["NamHoc"], user, period["HocKyXet"]
+        )
+    opinion = text(data, "YKien", 1000, False)
+    if status == 2 and not opinion:
         fail("Cần nêu lý do điều chỉnh")
     cursor.execute(
         "UPDATE DSNGUON SET TrangThaiDuyet=?, YKien=?, NgayDuyet=? WHERE Id=?",
         status,
-        value(data, "YKien", False),
+        opinion,
         date.today(),
         list_id,
     )
@@ -301,86 +295,27 @@ def perform_student(
     student = person["MaHV"]
     actor = user["TenDangNhap"]
     if code == "1.1":
-        try:
-            score = float(value(data, "DiemTB"))
-            command_score = value(data, "DiemChiHuy", False)
-            command_score = float(command_score) if command_score is not None else None
-        except (TypeError, ValueError):
-            fail("Điểm phải là số")
-        if (
-            not 0 <= score <= 10
-            or command_score is not None
-            and not 0 <= command_score <= 10
-        ):
-            fail("Điểm phải trong khoảng 0–10")
-        semester = as_int(data, "HocKy")
-        if semester not in (1, 2):
-            fail("Học kỳ phải là 1 hoặc 2")
-        existing = row(
-            cursor,
-            "SELECT Id FROM KETQUAHTRL WHERE MaHV=? AND NamHoc=? AND HocKy=?",
-            student,
-            value(data, "NamHoc"),
-            semester,
-        )
-        academic = value(data, "XepLoaiHT")
-        training = value(data, "XepLoaiRL")
-        if training not in REVIEW_RANK or len(academic) > 30:
-            fail("Xếp loại học tập hoặc rèn luyện không hợp lệ")
-        discipline_until = as_date(data, "KyLuatDen", False)
-        values = (
-            score,
-            academic,
-            training,
-            command_score,
-            discipline_until,
-        )
-        discipline_text = value(data, "HinhThucKyLuat", False)
-        if discipline_text is not None and (
-            not isinstance(discipline_text, str) or len(discipline_text) > 300
-        ):
-            fail("Hình thức kỷ luật tối đa 300 ký tự")
-        cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
-        try:
-            if existing:
-                updates = ["DiemTB=?", "XepLoaiHT=?", "XepLoaiRL=?"]
-                params = [score, academic, training]
-                if command_score is not None:
-                    updates.append("DiemChiHuy=?")
-                    params.append(command_score)
-                if discipline_until is not None:
-                    updates.append("KyLuatDen=?")
-                    params.append(discipline_until)
-                if discipline_text is not None:
-                    updates.append(f"HinhThucKyLuat={ENCRYPT}")
-                    params.extend((discipline_text, student))
-                cursor.execute(
-                    f"UPDATE KETQUAHTRL SET {','.join(updates)} WHERE Id=?",
-                    *params,
-                    existing["Id"],
-                )
-            else:
-                cursor.execute(
-                    f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy,KyLuatDen,HinhThucKyLuat) VALUES(?,?,?,?,?,?,?,?,{ENCRYPT})",
-                    student,
-                    value(data, "NamHoc"),
-                    semester,
-                    *values,
-                    discipline_text,
-                    student,
-                )
-        finally:
-            cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
+        save_result(cursor, student, checked_result(data))
     elif code == "1.4":
         source_member(cursor, student)
+        number = text(data, "SoGiay", 80)
+        day = as_date(data, "NgayCap", future=False)
+        first = cursor.execute(
+            "SELECT MIN(d.NgayDuyet) FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId WHERE c.MaHV=? AND d.TrangThaiDuyet=3",
+            student,
+        ).fetchval()
+        if first and day < first:
+            fail("Ngày cấp giấy phải từ ngày danh sách nguồn được thông qua")
+        if cursor.execute("SELECT 1 FROM GIAYCNBD WHERE SoGiay=?", number).fetchone():
+            fail("Số giấy chứng nhận đã tồn tại", 409)
         insert(
             cursor,
             "GIAYCNBD",
             ["MaHV", "SoGiay", "NgayCap", "TepDinhKem", "NguoiTao"],
             [
                 student,
-                value(data, "SoGiay"),
-                as_date(data, "NgayCap"),
+                number,
+                day,
                 None,
                 actor,
             ],
@@ -388,3 +323,63 @@ def perform_student(
     else:
         fail("Chức năng không tồn tại", 404)
     return None
+
+
+def save_result(cursor, student, data):
+    if int(data["NamHoc"][:4]) < int(student[:4]):
+        fail("Năm học không được trước năm nhập học của học viên")
+    existing = row(
+        cursor,
+        "SELECT Id FROM KETQUAHTRL WITH (UPDLOCK,HOLDLOCK) WHERE MaHV=? AND NamHoc=? AND HocKy=?",
+        student,
+        data["NamHoc"],
+        data["HocKy"],
+    )
+    if existing and (data["NamHoc"], data["HocKy"]) in used_periods(
+        cursor, student, True
+    ):
+        fail("Kết quả đã dùng để thông qua danh sách nguồn, không sửa trực tiếp", 409)
+    columns = ["DiemTB", "XepLoaiHT", "XepLoaiRL"]
+    columns += [
+        key
+        for key in ("DiemChiHuy", "KyLuatDen", "HinhThucKyLuat")
+        if key in data and (key != "HinhThucKyLuat" or data[key] is not None)
+    ]
+    values = []
+    for key in columns:
+        values.append(data[key])
+        if key == "HinhThucKyLuat":
+            values.append(student)
+    expressions = [ENCRYPT if key == "HinhThucKyLuat" else "?" for key in columns]
+    cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
+    try:
+        if existing:
+            updates = ",".join(
+                f"{key}={expression}" for key, expression in zip(columns, expressions)
+            )
+            cursor.execute(
+                f"UPDATE KETQUAHTRL SET {updates} WHERE Id=?", *values, existing["Id"]
+            )
+        else:
+            cursor.execute(
+                f"INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,{','.join(columns)}) VALUES(?,?,?,{','.join(expressions)})",
+                student,
+                data["NamHoc"],
+                data["HocKy"],
+                *values,
+            )
+    finally:
+        cursor.execute("CLOSE SYMMETRIC KEY HoSoAES")
+
+
+def used_periods(cursor, student, approved_only=False):
+    from .source import period_window
+
+    query = "SELECT d.NamHoc,d.HocKyXet FROM DSNGUON d JOIN CT_DSNGUON c ON c.DsNguonId=d.Id WHERE c.MaHV=?"
+    if approved_only:
+        query += " AND d.TrangThaiDuyet=3"
+    return {
+        (period["NamHoc"], period["HocKy"])
+        for row in cursor.execute(query, student).fetchall()
+        for period in period_window(row[0], row[1])
+    }

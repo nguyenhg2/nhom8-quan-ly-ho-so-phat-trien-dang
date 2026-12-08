@@ -92,6 +92,30 @@ const field = (
   required = true,
   options = [],
 ) => ({ name, label, type, value, required, options });
+const inputLimits = {
+  MaHV: { pattern: "202[0-9]{6}", maxlength: 9 },
+  HoTen: { maxlength: 100 },
+  Lop: { maxlength: 40 },
+  Email: { maxlength: 150 },
+  DonVi: { maxlength: 40 },
+  PhamViDonVi: { maxlength: 40 },
+  TenDot: { maxlength: 100 },
+  TenKeHoach: { maxlength: 100 },
+  NamHoc: { pattern: "20[0-9]{2}-20[0-9]{2}", maxlength: 9 },
+  DiemTB: { min: 0, max: 4, step: 0.01 },
+  DiemChiHuy: { min: 0, max: 4, step: 0.01 },
+  DiemToiThieu: { min: 0, max: 4, step: 0.01 },
+  DiemChiHuyToiThieu: { min: 0, max: 4, step: 0.01 },
+  ChiTieuNguon: { min: 0, max: 2147483647, step: 1 },
+  SoGiay: { maxlength: 80 },
+  HinhThucKyLuat: { maxlength: 300 },
+  YKien: { maxlength: 1000 },
+  LyDo: { maxlength: 1000 },
+  LyDoXuLy: { maxlength: 300 },
+  TenDangNhap: { pattern: "[a-zA-Z0-9_.-]{3,80}", maxlength: 80 },
+  MatKhau: { minlength: 12, maxlength: 200 },
+  new_password: { minlength: 12, maxlength: 200 },
+};
 const can = (...roles) => roles.includes(state.user.MaNhom);
 const canStep = (code) =>
   (state.cache.steps || []).some((step) => step.code === code);
@@ -122,18 +146,35 @@ function showCandidate(code) {
       ["Mã học viên", x.MaHV],
       ["Đơn vị", x.DonVi],
       ["Lớp", x.Lop],
-      ["Điểm học tập", x.DiemTB],
-      ["Điểm chỉ huy", x.DiemChiHuy],
+      ["Trung bình 3 kỳ (hệ 4)", x.DiemTB],
+      ["Điểm chỉ huy thấp nhất (hệ 4)", x.DiemChiHuy],
       ["Rèn luyện", x.XepLoaiRL],
       ["Đánh giá", x.LyDo],
-      ["Điểm kỳ trước", x.DiemTruoc],
+      ["Số kỳ có kết quả", `${x.SoHocKy}/3`],
       [
         "Xu hướng",
         x.GiamDiem ? "Giảm trên 0,5 điểm" : "Không có cảnh báo giảm điểm",
       ],
       ["Danh sách nguồn", x.TrongNguon ? "Đã thông qua" : "Chưa vào nguồn"],
       ["Bồi dưỡng", x.DaBoiDuong ? "Đã hoàn thành" : "Chưa ghi nhận"],
-    ]),
+    ]) +
+      table(
+        [
+          "Năm học",
+          "Học kỳ",
+          "Điểm học tập / 4",
+          "Điểm chỉ huy / 4",
+          "Rèn luyện",
+        ],
+        x.HocKyXet.map((term) => [
+          esc(term.NamHoc),
+          term.HocKy,
+          term.DiemTB ?? "Chưa có",
+          term.DiemChiHuy ?? "Chưa có",
+          esc(term.XepLoaiRL || "Chưa có"),
+        ]),
+        { search: false },
+      ),
   );
 }
 function sourceMemberTable(x) {
@@ -157,7 +198,7 @@ function showSource(id) {
     x.TenDot,
     detailList([
       ["Đơn vị", x.DonVi],
-      ["Năm học", x.NamHoc],
+      ["Kỳ xét", `HK${x.HocKyXet} · ${x.NamHoc}`],
       ["Ngày lập", dateText(x.NgayLap)],
       ["Trạng thái", statusName[x.TrangThaiDuyet]],
       ["Ý kiến chi ủy", x.YKien || "—"],
@@ -193,8 +234,11 @@ function showCorrection(id, existing = null) {
   state.cache.correctionId = id;
 }
 const queryYear = () => state.cache.year || currentSchoolYear();
+const querySemester = () => Number(state.cache.semester || 1);
+const periodQuery = () =>
+  new URLSearchParams({ year: queryYear(), semester: querySemester() });
 const yearControl = () =>
-  `<form id="year-form" class="filter-bar"><label>Năm học <input name="year" value="${esc(queryYear())}" pattern="[0-9]{4}-[0-9]{4}" required></label><button class="button primary">Xem số liệu</button></form>`;
+  `<form id="year-form" class="filter-bar"><label>Năm học <input name="year" value="${esc(queryYear())}" pattern="20[0-9]{2}-20[0-9]{2}" maxlength="9" required></label><label>Kỳ xét <select name="semester"><option value="1" ${querySemester() === 1 ? "selected" : ""}>Học kỳ 1</option><option value="2" ${querySemester() === 2 ? "selected" : ""}>Học kỳ 2</option></select></label><button class="button primary">Xem số liệu</button></form>`;
 const summaryTable = (rows) =>
   table(
     [
@@ -221,10 +265,53 @@ const summaryTable = (rows) =>
     ),
   );
 
-async function renderStudents() {
-  const rows = await api(
-    "/api/students?q=" + encodeURIComponent(state.cache.search || ""),
+function filterOptions(values, selected, allLabel) {
+  return (
+    `<option value="">${esc(allLabel)}</option>` +
+    values
+      .map(
+        (x) =>
+          `<option value="${esc(x)}" ${x === selected ? "selected" : ""}>${esc(x)}</option>`,
+      )
+      .join("")
   );
+}
+function pagedTable(headers, rows, key) {
+  state.cache.tables ||= {};
+  state.cache.tables[key] = { headers, rows, page: 1 };
+  return `<div data-paged="${key}">${pageTableContent(key)}</div>`;
+}
+function pageTableContent(key) {
+  const data = state.cache.tables[key],
+    size = 25;
+  const pages = Math.max(1, Math.ceil(data.rows.length / size));
+  data.page = Math.min(Math.max(1, data.page), pages);
+  const start = (data.page - 1) * size;
+  return (
+    table(data.headers, data.rows.slice(start, start + size), {
+      search: false,
+    }) +
+    `<div class="pagination"><span>${data.rows.length ? start + 1 : 0}–${Math.min(start + size, data.rows.length)} / ${data.rows.length} học viên</span><div><button class="button" type="button" data-action="page:${key}:${data.page - 1}" ${data.page === 1 ? "disabled" : ""}>Trước</button><span> ${data.page} / ${pages} </span><button class="button" type="button" data-action="page:${key}:${data.page + 1}" ${data.page === pages ? "disabled" : ""}>Sau</button></div></div>`
+  );
+}
+function changeTablePage(key, page) {
+  state.cache.tables[key].page = Number(page);
+  const container = document.querySelector(`[data-paged="${key}"]`);
+  container.innerHTML = pageTableContent(key);
+  container
+    .querySelectorAll("[data-candidate]")
+    .forEach((x) => (x.checked = state.cache.selectedCandidates.has(x.value)));
+}
+async function renderStudents() {
+  const query = new URLSearchParams({
+    q: state.cache.search || "",
+    cohort: state.cache.cohort || "",
+    unit: state.cache.unit || "",
+  });
+  const [rows, units] = await Promise.all([
+    api("/api/students?" + query),
+    api("/api/units"),
+  ]);
   state.cache.students = rows;
   $("#content").innerHTML =
     heading(
@@ -236,8 +323,10 @@ async function renderStudents() {
               : "")
         : "",
     ) +
-    `<form id="student-search-form" class="filter-bar"><input name="search" aria-label="Tìm học viên" value="${esc(state.cache.search || "")}" placeholder="Mã hoặc họ tên"><button class="button">Tìm kiếm</button></form>` +
-    table(
+    (can("hocvien")
+      ? ""
+      : `<form id="student-search-form" class="filter-bar"><input name="search" aria-label="Tìm học viên" value="${esc(state.cache.search || "")}" placeholder="Mã hoặc họ tên"><select name="cohort" aria-label="Lọc khóa">${filterOptions(["K58", "K59", "K60", "K61"], state.cache.cohort, "Tất cả khóa")}</select><select name="unit" aria-label="Lọc đơn vị">${filterOptions(units, state.cache.unit, "Tất cả đơn vị")}</select><button class="button">Tìm kiếm</button></form>`) +
+    pagedTable(
       ["Mã học viên", "Họ tên", "Ngày sinh", "Lớp", "Khóa", "Đơn vị", ""],
       rows.map((x) => [
         esc(x.MaHV),
@@ -254,6 +343,7 @@ async function renderStudents() {
             ? button("Kết quả", `results:${x.MaHV}`)
             : ""),
       ]),
+      "students",
     );
 }
 async function showResults(code, existing = null) {
@@ -262,7 +352,7 @@ async function showResults(code, existing = null) {
   const content =
     (canStep("1.1") ? button("Nhập kết quả", `step:1.1:${code}`) : "") +
     table(
-      ["Năm học", "Kỳ", "Điểm", "Chỉ huy", "Học tập", "Rèn luyện", ""],
+      ["Năm học", "Kỳ", "Điểm / 4", "Chỉ huy / 4", "Học tập", "Rèn luyện", ""],
       rows.map((x) => [
         esc(x.NamHoc),
         x.HocKy,
@@ -270,10 +360,12 @@ async function showResults(code, existing = null) {
         x.DiemChiHuy ?? "—",
         esc(x.XepLoaiHT),
         esc(x.XepLoaiRL),
-        canStep("1.1")
-          ? button("Sửa", `result:${x.Id}`) +
-            button("Xóa", `delete:results:${x.Id}`)
-          : "",
+        x.DaKhoa
+          ? pill("Đã khóa")
+          : canStep("1.1")
+            ? button("Sửa", `result:${x.Id}`) +
+              (x.ChoPhepXoa ? button("Xóa", `delete:results:${x.Id}`) : "")
+            : "",
       ]),
     );
   if (existing?.isConnected)
@@ -295,7 +387,7 @@ async function showResults(code, existing = null) {
 async function renderSources() {
   const year = queryYear();
   const [data, lists, criteria, plans, certificates] = await Promise.all([
-    api("/api/candidates?year=" + year),
+    api("/api/candidates?" + periodQuery()),
     api("/api/source-lists"),
     api("/api/criteria"),
     api("/api/plans"),
@@ -335,15 +427,16 @@ async function renderSources() {
     (data.criteria
       ? button("Tiêu chí đang áp dụng", "active-criteria")
       : '<div class="notice">Chưa có tiêu chí đã thông qua cho năm học này.</div>') +
+    `<p class="period-summary">Xét ${data.periods.map((p) => `HK${p.HocKy} ${esc(p.NamHoc)}`).join(" · ")} · Cả 3 kỳ phải đạt.</p>` +
     summaryTable(data.summary) +
-    `<div class="filter-bar">${button("Tất cả", "filter:all")}${button("Đạt, chưa vào nguồn", "filter:eligible")}${button("Chưa đạt", "filter:failed")}${canStep("1.2") ? button("Lập danh sách đã chọn", "propose", "primary") : ""}</div><div id="candidate-table"></div></section><section id="source-lists" role="tabpanel" aria-labelledby="tab-lists" hidden>` +
+    `<div class="filter-bar">${button("Tất cả", "filter:all")}${button("Đạt, chưa vào nguồn", "filter:eligible")}${button("Chưa đạt", "filter:failed")}${canStep("1.2") ? button("Lập danh sách đã chọn", "propose", "primary") : ""}</div><form id="candidate-search-form" class="filter-bar"><input name="candidateSearch" placeholder="Mã hoặc họ tên" aria-label="Tìm ứng viên"><select name="candidateCohort" aria-label="Lọc khóa ứng viên">${filterOptions(["K58", "K59", "K60", "K61"], "", "Tất cả khóa")}</select><button class="button">Tìm kiếm</button></form><div id="candidate-table"></div></section><section id="source-lists" role="tabpanel" aria-labelledby="tab-lists" hidden>` +
     table(
-      ["Mã", "Đợt", "Đơn vị", "Năm học", "Số HV", "Trạng thái", "Ý kiến", ""],
+      ["Mã", "Đợt", "Đơn vị", "Kỳ xét", "Số HV", "Trạng thái", "Ý kiến", ""],
       lists.map((x) => [
         x.Id,
         esc(x.TenDot),
         esc(x.DonVi),
-        esc(x.NamHoc),
+        `HK${x.HocKyXet} · ${esc(x.NamHoc)}`,
         x.SoHocVien,
         pill(statusName[x.TrangThaiDuyet]),
         esc(x.YKien),
@@ -397,6 +490,8 @@ async function renderSources() {
       ]),
     ) +
     "</section>";
+  state.cache.candidateSearch = "";
+  state.cache.candidateCohort = "";
   fillCandidates("all");
   selectSourceTab(state.cache.sourceTab || "review");
 }
@@ -421,7 +516,8 @@ function configActions(type, x) {
         ? button("Thông qua", `approve:${type}:${x.Id}`)
         : "";
 }
-function fillCandidates(filter) {
+function fillCandidates(filter = state.cache.candidateFilter || "all") {
+  state.cache.candidateFilter = filter;
   document
     .querySelectorAll('[data-action^="filter:"]')
     .forEach((button) =>
@@ -432,11 +528,16 @@ function fillCandidates(filter) {
     );
   const rows = state.cache.assessment.items.filter(
     (x) =>
-      filter === "all" ||
-      (filter === "eligible" ? x.eligible && !x.TrongNguon : !x.eligible),
+      (filter === "all" ||
+        (filter === "eligible" ? x.eligible && !x.TrongNguon : !x.eligible)) &&
+      (!state.cache.candidateCohort ||
+        x.KhoaHoc === state.cache.candidateCohort) &&
+      searchText(x.HoTen + " " + x.MaHV).includes(
+        searchText(state.cache.candidateSearch || ""),
+      ),
   );
-  $("#candidate-table").innerHTML = table(
-    ["Chọn", "Mã", "Họ tên", "Đơn vị", "Điểm", "Đánh giá", ""],
+  $("#candidate-table").innerHTML = pagedTable(
+    ["Chọn", "Mã", "Họ tên", "Đơn vị", "TB 3 kỳ / 4", "Đánh giá", ""],
     rows.map((x) => [
       canStep("1.2") && x.eligible && !x.TrongNguon
         ? `<input type="checkbox" data-candidate value="${esc(x.MaHV)}" ${state.cache.selectedCandidates.has(x.MaHV) ? "checked" : ""} aria-label="Chọn ${esc(x.MaHV)}">`
@@ -448,14 +549,15 @@ function fillCandidates(filter) {
       pill(x.eligible ? "Đạt" : "Chưa đạt"),
       button("Chi tiết", `candidate-detail:${x.MaHV}`),
     ]),
+    "candidates",
   );
 }
 async function renderReports() {
-  const rows = await api("/api/reports?year=" + queryYear());
+  const rows = await api("/api/reports?" + periodQuery());
   $("#content").innerHTML =
     heading("Báo cáo thống kê", button("In báo cáo", "print")) +
     yearControl() +
-    `<a class="button" href="/api/reports/export?year=${esc(queryYear())}">Xuất CSV</a>` +
+    `<a class="button" href="/api/reports/export?${periodQuery()}">Xuất CSV</a>` +
     summaryTable(rows);
 }
 async function renderAudit() {

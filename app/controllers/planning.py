@@ -2,6 +2,7 @@ from __future__ import annotations
 from fastapi import Depends
 from ..repositories.database import all_rows, connect, one_row, transaction
 from ..services.workflow import audit, fail
+from ..services.validation import text, school_year, score, as_int, REVIEW_RANK
 from fastapi import APIRouter
 from .auth import csrf, role, session
 
@@ -9,21 +10,23 @@ router = APIRouter()
 
 
 @router.get("/api/reports")
-def report(year: str, unit: str | None = None, user: dict = Depends(session)):
+def report(
+    year: str, unit: str | None = None, semester: int = 1, user: dict = Depends(session)
+):
     role(user, "canbo", "chiuy", "tochuc")
     from ..services.source import assess
 
     with connect() as connection:
-        result = assess(connection.cursor(), year, user, unit)
+        result = assess(connection.cursor(), year, user, unit, semester)
     return result["summary"]
 
 
 @router.get("/api/reports/export")
-def export_report(year: str, user: dict = Depends(session)):
+def export_report(year: str, semester: int = 1, user: dict = Depends(session)):
     import csv, io
     from fastapi import Response
 
-    rows = report(year, None, user)
+    rows = report(year, None, semester, user)
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(
@@ -78,6 +81,10 @@ def add_criteria(data: dict, user: dict = Depends(csrf)):
     fields = checked_criteria(data)
     with transaction() as connection:
         cursor = connection.cursor()
+        if cursor.execute(
+            "SELECT 1 FROM TIEUCHIXET WHERE TenDot=? AND NamHoc=?", fields[0], fields[1]
+        ).fetchone():
+            fail("Tên tiêu chí đã tồn tại trong năm học này", 409)
         cursor.execute(
             "INSERT TIEUCHIXET(TenDot,NamHoc,DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu,BieuThuc,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?,?)",
             *fields,
@@ -89,29 +96,14 @@ def add_criteria(data: dict, user: dict = Depends(csrf)):
 
 
 def checked_criteria(data: dict) -> tuple:
-    try:
-        score = float(data.get("DiemToiThieu"))
-        command_score = float(data.get("DiemChiHuyToiThieu", 0) or 0)
-    except (TypeError, ValueError):
-        fail("Điểm tối thiểu không hợp lệ")
-    if not 0 <= score <= 10 or not 0 <= command_score <= 10:
-        fail("Điểm phải trong khoảng 0–10")
-    if (
-        not data.get("TenDot")
-        or not data.get("NamHoc")
-        or data.get("XepLoaiRLToiThieu")
-        not in ("Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc")
-    ):
-        fail("Cần đủ tên đợt, năm học và mức rèn luyện")
-    expression = f"DiemTB >= {score:g} AND DiemNLCH >= {command_score:g} AND XepLoaiRL >= {data['XepLoaiRLToiThieu']} AND khong_ky_luat"
-    return (
-        data["TenDot"],
-        data["NamHoc"],
-        score,
-        command_score,
-        data["XepLoaiRLToiThieu"],
-        expression,
-    )
+    name = text(data, "TenDot", 100)
+    year = school_year(text(data, "NamHoc", 9))
+    point = score(data, "DiemToiThieu")
+    command = score(data, "DiemChiHuyToiThieu")
+    training = text(data, "XepLoaiRLToiThieu", 30)
+    if training not in REVIEW_RANK:
+        fail("Xếp loại rèn luyện không hợp lệ")
+    return name, year, point, command, training, None
 
 
 @router.patch("/api/criteria/{identity}")
@@ -120,6 +112,13 @@ def edit_criteria(identity: int, data: dict, user: dict = Depends(csrf)):
     fields = checked_criteria(data)
     with transaction() as connection:
         cursor = connection.cursor()
+        if cursor.execute(
+            "SELECT 1 FROM TIEUCHIXET WHERE TenDot=? AND NamHoc=? AND Id<>?",
+            fields[0],
+            fields[1],
+            identity,
+        ).fetchone():
+            fail("Tên tiêu chí đã tồn tại trong năm học này", 409)
         cursor.execute(
             "UPDATE TIEUCHIXET SET TenDot=?,NamHoc=?,DiemToiThieu=?,DiemChiHuyToiThieu=?,XepLoaiRLToiThieu=?,BieuThuc=? WHERE Id=? AND TrangThaiDuyet<>3",
             *fields,
@@ -177,6 +176,7 @@ def add_plan(data: dict, user: dict = Depends(csrf)):
     fields = checked_plan(data)
     with transaction() as connection:
         cursor = connection.cursor()
+        validate_plan(cursor, fields)
         cursor.execute(
             "INSERT KEHOACHPTD(TenKeHoach,NamHoc,DonVi,ChiTieuNguon,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?)",
             *fields,
@@ -188,15 +188,23 @@ def add_plan(data: dict, user: dict = Depends(csrf)):
 
 
 def checked_plan(data: dict) -> tuple:
-    try:
-        target_source = int(data.get("ChiTieuNguon"))
-    except (TypeError, ValueError):
-        fail("Chỉ tiêu phải là số nguyên")
-    if target_source < 0 or not all(
-        data.get(key) for key in ("TenKeHoach", "NamHoc", "DonVi")
-    ):
-        fail("Kế hoạch thiếu thông tin hoặc chỉ tiêu âm")
-    return data["TenKeHoach"], data["NamHoc"], data["DonVi"], target_source
+    name = text(data, "TenKeHoach", 100)
+    year = school_year(text(data, "NamHoc", 9))
+    unit = text(data, "DonVi", 40)
+    target = as_int(data, "ChiTieuNguon")
+    return name, year, unit, target
+
+
+def validate_plan(cursor, fields, identity=0):
+    if not cursor.execute("SELECT 1 FROM HOCVIEN WHERE DonVi=?", fields[2]).fetchone():
+        fail("Đơn vị không tồn tại")
+    if cursor.execute(
+        "SELECT 1 FROM KEHOACHPTD WHERE NamHoc=? AND DonVi=? AND Id<>?",
+        fields[1],
+        fields[2],
+        identity,
+    ).fetchone():
+        fail("Đã có kế hoạch cho đơn vị và năm học này", 409)
 
 
 @router.patch("/api/plans/{identity}")
@@ -213,6 +221,7 @@ def edit_plan(identity: int, data: dict, user: dict = Depends(csrf)):
         )
         if not current or current["TrangThaiDuyet"] == 3:
             fail("Chỉ được sửa kế hoạch chưa duyệt", 409)
+        validate_plan(cursor, fields, identity)
         cursor.execute(
             "UPDATE KEHOACHPTD SET TenKeHoach=?,NamHoc=?,DonVi=?,ChiTieuNguon=? WHERE Id=? AND TrangThaiDuyet<>3",
             *fields,

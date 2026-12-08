@@ -13,6 +13,8 @@ FastAPI, SQL Server 2022, JavaScript thuần. Phạm vi thống nhất gồm **6
 
 Màn hình nguồn chia thành các tab Rà soát, Danh sách, Bồi dưỡng, Tiêu chí & chỉ tiêu. Kết quả học tập, đánh giá nguồn, thành viên danh sách, yêu cầu điều chỉnh và nhật ký mở trong popup. Có thể đóng bằng nút Đóng hoặc Escape; khi xem nhật ký một phiên, nút Quay lại trở về danh sách phiên. Form điều chỉnh chọn học viên/nội dung bằng tên, tự điền mã bản ghi. Form nhập CSV có nút tải tệp mẫu.
 
+Danh mục có lọc khóa/đơn vị, tìm trên toàn bộ dữ liệu và phân trang 25 người; sắp xếp áp dụng cho toàn bộ kết quả tìm kiếm. Popup chọn học viên có tìm theo mã/tên, đếm số đã chọn, chọn các dòng đang lọc và bỏ chọn.
+
 Nút nghiệp vụ chỉ hiện khi vai trò được cấp quyền tương ứng. Form bồi dưỡng chỉ chọn học viên đã trong nguồn và chưa có giấy chứng nhận. Khi xét danh sách, chi ủy thấy tên đợt và học viên ngay trong popup; chọn yêu cầu điều chỉnh phải nhập lý do. Form tài khoản đổi các trường bắt buộc theo vai trò, có gợi ý đơn vị và danh sách học viên. Học viên sử dụng mục **Thông tin của tôi**.
 
 Nút **Thêm học viên** nằm cạnh nhập CSV trong danh mục. Khi nhập điểm từ popup của một học viên, tên học viên được cố định. Khi sửa điểm, mã học viên, năm học và học kỳ gắn với đúng bản ghi; API chặn chuyển sang đối tượng khác và chặn thêm trùng học kỳ.
@@ -29,16 +31,16 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Mở http://127.0.0.1:8000. Lần đầu tạo **HTTT_NguonDang_Nhom8**, khóa mã hóa và dữ liệu demo: 18 học viên, 19 kết quả, 5 tài khoản, tiêu chí/chỉ tiêu đã duyệt, 1 học viên trong nguồn và đã bồi dưỡng. Có trường hợp điểm thấp, còn kỷ luật và điểm giảm.
+Mở http://127.0.0.1:8000. Lần đầu tạo **HTTT_NguonDang_Demo4**, khóa mã hóa và dữ liệu demo: **800 học viên, K58–K61 mỗi khóa đúng 200 người**, 4.720 kết quả học kỳ, 40 tài khoản, 17 kế hoạch đã duyệt, 34 danh sách nguồn, 17 giấy bồi dưỡng và 4 yêu cầu điều chỉnh đang chờ. Mỗi học viên có họ tên đầy đủ, ngày sinh, lớp, khóa và email giả lập. Có các trường hợp đủ điều kiện, thiếu một kỳ, một kỳ điểm thấp, chỉ huy thấp, rèn luyện chưa đạt, còn kỷ luật và điểm giảm.
 
 Máy chủ khác: đặt `HTTT_SQL_SERVER`, `HTTT_DB_NAME`, `HTTT_ODBC_DRIVER` trong `.env`. Kết nối dùng Windows Authentication. `.env` chứa khóa bí mật và không đưa lên Git.
 
-**Máy đã chạy bản cũ:** sửa `HTTT_DB_NAME=HTTT_NguonDang_Nhom8` trong `.env` rồi khởi động lại. Dữ liệu ở CSDL cũ vẫn được giữ. Bản này cài lược đồ gọn vào CSDL riêng, không nâng cấp tự động từ bản 44 bảng.
+**Máy đã chạy bản cũ:** sửa `HTTT_DB_NAME=HTTT_NguonDang_Demo4` trong `.env` rồi khởi động lại. Bản hệ 4 dùng CSDL riêng; dữ liệu hệ 10 ở CSDL cũ được giữ nguyên. Ứng dụng không tự quy đổi hoặc ghi đè điểm cũ.
 
 Cài bằng SQL thay cho ứng dụng tự tạo:
 
 ```powershell
-sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_NguonDang_Nhom8 -i db\install_demo.sql
+sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_NguonDang_Demo4 -i db\install_demo.sql
 ```
 
 Bộ cài dừng nếu CSDL đã tồn tại. Tái xuất sau khi sửa dữ liệu/lược đồ: `python -m scripts.export_demo_sql`.
@@ -55,9 +57,11 @@ Mật khẩu chung: `Demo@12345`.
 | `hocvien1` | Dữ liệu của 202301201 và yêu cầu điều chỉnh |
 | `admin` | Danh mục cơ bản, tài khoản, phân quyền và nhật ký |
 
+Có cán bộ/chi ủy cho tất cả đơn vị: `canbo158`/`chiuy158`, `canbo258`/`chiuy258`…; riêng Đại đội 159 dùng `canbo1`/`chiuy1`, Hệ 3 dùng `canboh3`/`chiuyh3`. Học viên khóa khác có `hocvien58`, `hocvien60`, `hocvien61`.
+
 Demo nhanh:
 
-1. `canbo1` → **Nguồn phát triển Đảng**, năm `2026-2027`: chỉ tiêu 4, trong nguồn 1, còn thiếu 3; mã `202301210` có điểm giảm hơn 0,5.
+1. `canbo1` → **Nguồn phát triển Đảng**, năm `2026-2027`, học kỳ 1: chỉ tiêu 12, trong nguồn 3, còn thiếu 9; mã `202301210` có điểm giảm hơn 0,5.
 2. Chọn **Đạt, chưa vào nguồn**, đánh dấu học viên → **Lập danh sách đã chọn** → nhập tên đợt và lưu.
 3. `chiuy1` → **Xét duyệt** danh sách: thông qua hoặc yêu cầu điều chỉnh kèm lý do. Bản thông qua bị khóa.
 4. `canbo1` ghi nhận bồi dưỡng, xem báo cáo và xuất CSV.
@@ -67,7 +71,11 @@ Người và mã đều giả lập. Mã HV có 9 chữ số bắt đầu bằng
 
 ## Hỗ trợ quyết định
 
-Lấy kết quả kỳ gần nhất trong năm học; đối chiếu học tập, chỉ huy và rèn luyện với tiêu chí đã duyệt; loại người còn kỷ luật ở bất kỳ bản ghi kết quả nào. Thiếu điểm/tiêu chí được giải thích. Xếp gợi ý theo điểm học tập, chỉ huy, rèn luyện và mã HV; đánh dấu giảm trên 0,5 so với kỳ trước.
+Điểm học tập và chỉ huy dùng **hệ 4 (0–4, tối đa 2 chữ số thập phân)**. Hệ thống tự suy ra xếp loại học tập: xuất sắc từ 3,60; giỏi từ 3,20; khá từ 2,50; trung bình từ 2,00; còn lại yếu.
+
+Xét **đúng 3 học kỳ liên tiếp gần nhất, tính đến kỳ đã chọn**. Ví dụ xét HK1 năm 2026-2027 sử dụng HK1/2026-2027, HK2/2025-2026 và HK1/2025-2026. Phải đủ cả 3 kỳ và **từng kỳ** đều đạt ngưỡng học tập, chỉ huy, rèn luyện; thiếu kỳ nào thì không lấy kỳ cũ hơn thay thế. Tiêu chí demo là học tập ≥2,50, chỉ huy ≥2,50, rèn luyện từ Khá cho cả 3 kỳ. Loại người còn thời hạn kỷ luật. Popup đánh giá hiển thị từng kỳ và lý do chưa đạt.
+
+Điểm trung bình 3 kỳ chỉ phục vụ hiển thị/sắp xếp gợi ý, không thay thế điều kiện đạt từng kỳ. Xếp gợi ý theo trung bình học tập, điểm chỉ huy thấp nhất, rèn luyện thấp nhất và mã HV; đánh dấu giảm trên 0,5 so với kỳ liền trước. Khi thông qua nguồn, cả 3 kỳ liên quan bị khóa sửa/xóa. Kỳ đang dùng trong danh sách chờ duyệt cũng không được xóa.
 
 Số có thể bổ sung là số nhỏ hơn giữa số thiếu chỉ tiêu và số đạt chưa vào nguồn. Cán bộ chọn danh sách, chi ủy quyết định. Máy chủ kiểm tra lại khi tạo, sửa và xét thông qua. Đơn vị chưa có chỉ tiêu đã duyệt hiện chỉ tiêu 0.
 
@@ -81,6 +89,8 @@ Số có thể bổ sung là số nhỏ hơn giữa số thiếu chỉ tiêu và
 | `app/repositories/` | SQL Server và dữ liệu demo |
 | `web/` | View, form và gọi API |
 | `db/` | Lược đồ gọn, dữ liệu, bộ cài SQL |
+
+`validation.py` dùng chung ràng buộc cho form, API, CSV và yêu cầu điều chỉnh: mã/khóa/đơn vị phải khớp, họ tên đầy đủ, bắt buộc ngày sinh/lớp/khóa, email hợp lệ, năm học liên tiếp, không nhập điểm ngoài thang hoặc số không hữu hạn. CSV báo rõ dòng và lý do lỗi. Không xóa học viên đã có điểm/danh sách/tài khoản liên quan.
 
 `source.py` dùng chung thuật toán đánh giá cho gợi ý, kiểm tra danh sách và thống kê. `workflow.py` xử lý 4 bước nguồn và nhật ký. `corrections.py` giới hạn trường sửa; người xử lý khác người gửi. Trigger khóa danh sách, kế hoạch và tiêu chí đã thông qua.
 

@@ -77,7 +77,14 @@ def init_db() -> None:
         cursor = connection.cursor()
         if cursor.execute("SELECT OBJECT_ID(N'dbo.DANGVIEN', N'U')").fetchval():
             raise RuntimeError(
-                "CSDL thuộc bản đầy đủ. Đặt HTTT_DB_NAME=HTTT_NguonDang_Nhom8 để dùng phạm vi mới."
+                "CSDL thuộc bản đầy đủ. Đặt HTTT_DB_NAME=HTTT_NguonDang_Demo4 để dùng phạm vi mới."
+            )
+        if (
+            cursor.execute("SELECT OBJECT_ID(N'dbo.HOCVIEN', N'U')").fetchval()
+            and not cursor.execute("SELECT COL_LENGTH('DSNGUON','HocKyXet')").fetchval()
+        ):
+            raise RuntimeError(
+                "CSDL dùng thang điểm cũ. Đặt HTTT_DB_NAME=HTTT_NguonDang_Demo4 để dùng bản hệ 4, giữ nguyên dữ liệu cũ."
             )
         if not cursor.execute("SELECT OBJECT_ID(N'dbo.HOCVIEN', N'U')").fetchval():
             run_script(cursor, ROOT / "db" / "schema.sql")
@@ -96,3 +103,5 @@ def run_script(cursor: pyodbc.Cursor, path: Path) -> None:
     for batch in re.split(r"(?im)^\s*GO\s*$", script):
         if batch.strip():
             cursor.execute(batch)
+            while cursor.nextset():
+                pass

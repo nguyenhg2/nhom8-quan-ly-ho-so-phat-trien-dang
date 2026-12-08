@@ -15,6 +15,68 @@ def login(page, username):
     page.get_by_role("heading", name="Đăng nhập - Tài khoản", exact=True).wait_for()
 
 
+def find_student(page, code):
+    page.locator(".nav-link[data-page=students]").click()
+    form = page.locator("#student-search-form")
+    form.locator("[name=search]").fill(code)
+    form.locator("button[type=submit], button:not([type])").click()
+    page.locator("#content tr").filter(has_text=code).wait_for()
+
+
+def check_roster_filters(page):
+    page.locator(".nav-link[data-page=students]").click()
+    page.locator("[data-paged=students]").wait_for()
+    assert "/ 800 học viên" in page.locator(".pagination").inner_text()
+    assert page.locator("tbody tr[data-table-row]").count() == 25
+    roster = page.request.get(BASE + "/api/students").json()
+    codes = sorted(x["MaHV"] for x in roster)
+    page.get_by_role("button", name="Sắp xếp theo Mã học viên", exact=True).click()
+    assert page.locator("tbody tr[data-table-row] td").first.inner_text() == codes[0]
+    page.locator('[data-action="page:students:2"]').click()
+    assert page.locator("tbody tr[data-table-row] td").first.inner_text() == codes[25]
+    page.get_by_role("button", name="Sắp xếp theo Mã học viên", exact=True).click()
+    assert page.locator("tbody tr[data-table-row] td").first.inner_text() == codes[-1]
+    form = page.locator("#student-search-form")
+    form.locator("[name=cohort]").select_option("K61")
+    form.get_by_role("button", name="Tìm kiếm", exact=True).click()
+    page.wait_for_function(
+        "state.cache.students.length===200&&state.cache.students.every(x=>x.KhoaHoc==='K61')"
+    )
+    assert "/ 200 học viên" in page.locator(".pagination").inner_text()
+    form.locator("[name=cohort]").select_option("")
+    form.locator("[name=search]").fill(codes[-1])
+    form.get_by_role("button", name="Tìm kiếm", exact=True).click()
+    page.wait_for_function("state.cache.students.length===1")
+    assert codes[-1] in page.locator("tbody").inner_text()
+    form.locator("[name=search]").fill("")
+    form.get_by_role("button", name="Tìm kiếm", exact=True).click()
+    page.wait_for_function("state.cache.students.length===800")
+
+
+def check_picker(page, output):
+    picker = page.locator(".student-picker")
+    first = picker.locator(".student-option").first
+    box = first.locator("input").bounding_box()
+    text = first.locator("span").bounding_box()
+    assert box["width"] == 18 and 0 < text["x"] - (box["x"] + box["width"]) <= 16
+    assert first.bounding_box()["height"] < 90
+    count = picker.locator("input[type=checkbox]:checked").count()
+    assert f"{count} đã chọn" in picker.inner_text()
+    code = first.locator("input").input_value()
+    picker.locator("[data-picker-search]").fill(code)
+    assert picker.locator(".student-option:visible").count() == 1
+    picker.locator('[data-action="picker:clear"]').click()
+    assert picker.locator("input[type=checkbox]:checked").count() == 0
+    picker.locator('[data-action="picker:select"]').click()
+    assert picker.locator("input[type=checkbox]:checked").count() == 1
+    picker.locator("[data-picker-search]").fill("")
+    for width, height in ((1440, 900), (390, 844)):
+        page.set_viewport_size({"width": width, "height": height})
+        assert picker.evaluate("(x)=>x.scrollWidth<=x.clientWidth+1")
+        page.screenshot(path=str(output / f"picker-{width}.png"))
+    page.set_viewport_size({"width": 1440, "height": 900})
+
+
 def check_single_student(page):
     code = "202399943"
     assert not page.request.get(BASE + "/api/students?q=" + code).json()
@@ -25,8 +87,12 @@ def check_single_student(page):
         form = page.locator("#modal-form")
         form.locator("[name=MaHV]").fill(code)
         form.locator("[name=HoTen]").fill("Nguyễn Minh Phúc")
+        form.locator("[name=NgaySinh]").fill("2004-05-20")
+        form.locator("[name=Lop]").fill("CNTT3")
+        form.locator("[name=KhoaHoc]").select_option("K59")
         form.get_by_role("button", name="Lưu", exact=True).click()
         form.wait_for(state="detached")
+        find_student(page, code)
         page.locator(f'[data-action="student:{code}"]').click()
         page.get_by_role(
             "dialog", name="Sửa thông tin của Nguyễn Minh Phúc", exact=True
@@ -77,6 +143,7 @@ def check_approval(page, playwright):
                 DonVi=candidate["DonVi"],
                 NamHoc=year,
                 NgayLap=page.evaluate("localToday()"),
+                HocKyXet=1,
                 MaHVList=candidate["MaHV"],
             ),
             headers={"X-CSRF-Token": csrf},
@@ -138,7 +205,7 @@ def check_revoked_permission(admin, browser):
             == 0
         )
         assert page.locator("[data-action=propose]").is_visible()
-        page.locator(".nav-link[data-page=students]").click()
+        find_student(page, "202301201")
         page.locator('[data-action="results:202301201"]').click()
         page.get_by_role("dialog").wait_for()
         assert (
@@ -207,6 +274,7 @@ def run():
                 page.locator('[data-action="import:students"]').wait_for(
                     state="visible"
                 )
+                find_student(page, "202301213")
                 page.locator('[data-action="results:202301213"]').click()
                 ngoc = page.get_by_role(
                     "dialog", name="Kết quả học tập · Nguyễn Thị Ngọc Anh", exact=True
@@ -222,6 +290,11 @@ def run():
                 )
                 assert page.locator("#modal-form select[name=MaHV]").count() == 0
                 assert page.locator("#modal-form [name=MaHV]").is_hidden()
+                point = page.locator("#modal-form [name=DiemTB]")
+                assert point.get_attribute("max") == "4"
+                point.fill("4.01")
+                assert not point.evaluate("(x)=>x.validity.valid")
+                assert page.locator("#modal-form [name=XepLoaiHT]").count() == 0
                 page.get_by_role("button", name="Hủy", exact=True).click()
                 messages = []
 
@@ -233,6 +306,7 @@ def run():
                 ngoc.locator('[data-action^="delete:results:"]').first.click()
                 assert "Nguyễn Thị Ngọc Anh" in messages[0]
                 ngoc.get_by_role("button", name="Đóng", exact=True).click()
+                find_student(page, "202301201")
                 page.locator('[data-action="results:202301201"]').click()
                 results = page.get_by_role(
                     "dialog", name="Kết quả học tập · Nguyễn Minh Quân", exact=True
@@ -277,15 +351,17 @@ def run():
                 ).first.click()
                 candidate = page.locator("dialog[open]")
                 assert candidate.get_by_text("Đánh giá", exact=True).is_visible()
+                assert candidate.get_by_text(
+                    "Số kỳ có kết quả", exact=True
+                ).is_visible()
+                assert candidate.locator("tbody tr[data-table-row]").count() == 3
                 page.keyboard.press("Escape")
                 page.wait_for_function(
                     "!document.body.classList.contains('has-dialog')"
                 )
                 page.locator('[data-action="source-tab:lists"]').click()
                 assert page.locator("#source-review").is_hidden()
-                page.locator(
-                    '#source-lists [data-action^="source-detail:"]'
-                ).first.click()
+                page.locator('[data-action="source-detail:1"]').click()
                 assert (
                     page.locator("dialog[open]")
                     .get_by_text("Nguyễn Minh Quân", exact=True)
@@ -308,6 +384,9 @@ def run():
                     f'#modal-form [name=MaHVList][value="{selected}"]'
                 ).is_checked()
                 assert page.locator("#modal-form textarea[name=MaHVList]").count() == 0
+                assert page.locator("#modal-form [name=NamHoc]").is_hidden()
+                assert page.locator("#modal-form [name=HocKyXet]").is_hidden()
+                check_picker(page, output)
                 page.get_by_role("button", name="Hủy", exact=True).click()
                 page.locator('[data-action="import:results"]').click()
                 with page.expect_download() as download:
@@ -319,6 +398,23 @@ def run():
                 page.screenshot(
                     path=str(output / "source-decisions.png"), full_page=True
                 )
+                invalid_csv = output / "invalid-results.csv"
+                invalid_csv.write_text(
+                    "MaHV,NamHoc,HocKy,DiemTB,XepLoaiRL\n202301213,2026-2027,1,4.5,Tốt\n",
+                    encoding="utf-8-sig",
+                )
+                page.locator('[data-action="import:results"]').click()
+                page.locator("#modal-form [name=csv]").set_input_files(invalid_csv)
+                page.locator("#modal-form button[type=submit]").click()
+                invalid = page.get_by_role(
+                    "dialog", name="Các dòng CSV chưa được lưu", exact=True
+                )
+                invalid.wait_for()
+                assert (
+                    "202301213" in invalid.inner_text()
+                    and "từ 0 đến 4" in invalid.inner_text()
+                )
+                page.keyboard.press("Escape")
                 pending = page.evaluate("""() => {
                     const members=new Set(state.cache.sources.filter(x=>x.TrangThaiDuyet===3).flatMap(x=>(x.MaHVList||'').split(',')));
                     return [...members].filter(code=>!state.cache.certificates.some(x=>x.MaHV===code));
@@ -385,6 +481,7 @@ def run():
             if username == "chiuy1":
                 check_approval(page, p)
             if username == "tochuc1":
+                check_roster_filters(page)
                 page.locator(".nav-link[data-page=sources]").click()
                 page.locator('[data-action="source-tab:settings"]').click()
                 page.locator('[data-action="plan:new"]').click()

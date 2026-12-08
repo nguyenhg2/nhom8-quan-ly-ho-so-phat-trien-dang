@@ -89,7 +89,11 @@ async function api(path, options = {}) {
   if (!response.ok) {
     if (response.status === 401 && path !== "/api/login") showLogin();
     throw new Error(
-      typeof data === "object" ? data.detail || "Có lỗi xảy ra" : data,
+      typeof data === "object"
+        ? typeof data.detail === "string"
+          ? data.detail
+          : "Dữ liệu không hợp lệ; hãy kiểm tra các trường bắt buộc và kiểu dữ liệu"
+        : data,
     );
   }
   return data;

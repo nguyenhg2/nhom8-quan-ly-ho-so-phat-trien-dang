@@ -5,7 +5,8 @@ import json
 from datetime import date
 
 from ..repositories.database import one_row
-from .workflow import audit, fail, student_row, value
+from .workflow import audit, fail, student_row
+from .validation import text, as_date, student_details, checked_unit, as_int
 
 TABLES = {
     "HOCVIEN": {
@@ -26,24 +27,30 @@ TABLES = {
 }
 
 
-def normalized(raw, kind: str, maximum: int):
-    if kind == "int":
-        try:
-            number = int(raw)
-            if str(number) != str(raw).strip():
-                raise ValueError
-            return number
-        except (ValueError, TypeError):
-            fail("Giá trị đề nghị phải là số nguyên")
-    if kind == "date":
-        try:
-            return date.fromisoformat(str(raw))
-        except ValueError:
-            fail("Ngày đề nghị không hợp lệ")
-    text = str(raw).strip()
-    if not text or len(text) > maximum:
-        fail(f"Giá trị đề nghị phải có 1–{maximum} ký tự")
-    return text
+def proposal(cursor, table, field, raw, record):
+    kind, maximum = TABLES[table]["fields"][field]
+    proposed = (
+        as_date({field: raw}, field, future=False)
+        if kind == "date"
+        else text({field: raw}, field, maximum)
+    )
+    if table == "HOCVIEN":
+        candidate = {field: str(proposed)}
+        values = student_details(candidate, record)
+        checked_unit(record["DonVi"], values[2])
+        proposed = values[{"HoTen": 0, "Lop": 1, "KhoaHoc": 2, "NgaySinh": 3}[field]]
+    elif (
+        field == "TenDot"
+        and cursor.execute(
+            "SELECT 1 FROM DSNGUON WHERE DonVi=? AND NamHoc=? AND TenDot=? AND Id<>?",
+            record["DonVi"],
+            record["NamHoc"],
+            proposed,
+            record["Id"],
+        ).fetchone()
+    ):
+        fail("Tên đợt đã tồn tại trong đơn vị và năm học này", 409)
+    return proposed
 
 
 def target_row(cursor, table: str, key: str, student: str, lock: bool = False) -> dict:
@@ -81,22 +88,19 @@ def target_row(cursor, table: str, key: str, student: str, lock: bool = False) -
 
 
 def submit(cursor, data: dict, user: dict) -> dict:
-    student = value(data, "MaHV")
+    student = text(data, "MaHV", 9)
     student_row(cursor, student, user)
-    table = value(data, "BangDuLieu")
-    key = value(data, "KhoaBanGhi")
-    field = value(data, "TruongDuLieu")
-    raw = value(data, "NoiDungDeNghi")
-    reason = value(data, "LyDo")
+    table = text(data, "BangDuLieu", 80)
+    key = text(data, "KhoaBanGhi", 30)
+    field = text(data, "TruongDuLieu", 30)
+    raw = text(data, "NoiDungDeNghi", 500)
+    reason = text(data, "LyDo", 1000)
     if table not in TABLES or field not in TABLES[table]["fields"]:
         fail("Bảng hoặc trường điều chỉnh không được phép")
     if user["MaNhom"] == "canbo" and table not in ("HOCVIEN", "DSNGUON"):
         fail("Không có quyền điều chỉnh bảng này", 403)
-    if len(reason) > 1000 or len(key) > 30:
-        fail("Lý do hoặc mã bản ghi quá dài")
-    kind, maximum = TABLES[table]["fields"][field]
-    proposed = normalized(raw, kind, maximum)
     record = target_row(cursor, table, key, student)
+    proposed = proposal(cursor, table, field, raw, record)
     old = record[field]
     if str(old) == str(proposed) or old is None and proposed == "":
         fail("Giá trị đề nghị không thay đổi dữ liệu hiện tại")
@@ -126,7 +130,7 @@ def submit(cursor, data: dict, user: dict) -> dict:
 
 def decide(cursor, identity: int, data: dict, user: dict) -> dict:
     decision = data.get("TrangThai")
-    reason = value(data, "LyDoXuLy")
+    reason = text(data, "LyDoXuLy", 300)
     if decision not in ("Chấp thuận", "Từ chối") or len(reason) > 300:
         fail("Cần kết quả và lý do xử lý hợp lệ")
     request = one_row(
@@ -159,8 +163,7 @@ def decide(cursor, identity: int, data: dict, user: dict) -> dict:
         old = str(record[field]) if record[field] is not None else None
         if old != request["GiaTriCu"]:
             fail("Bản ghi đã thay đổi; cần gửi lại yêu cầu", 409)
-        kind, maximum = TABLES[table]["fields"][field]
-        proposed = normalized(request["NoiDungDeNghi"], kind, maximum)
+        proposed = proposal(cursor, table, field, request["NoiDungDeNghi"], record)
         record[field] = proposed.isoformat() if isinstance(proposed, date) else proposed
         business = {name: record[name] for name in TABLES[table]["fields"]}
         digest = hashlib.sha256(

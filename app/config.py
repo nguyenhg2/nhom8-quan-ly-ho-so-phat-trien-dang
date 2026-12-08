@@ -18,7 +18,7 @@ def _load_env() -> None:
 
 _load_env()
 SQL_SERVER = os.getenv("HTTT_SQL_SERVER", ".")
-DB_NAME = os.getenv("HTTT_DB_NAME", "HTTT_NguonDang_Nhom8")
+DB_NAME = os.getenv("HTTT_DB_NAME", "HTTT_NguonDang_Demo4")
 ODBC_DRIVER = os.getenv("HTTT_ODBC_DRIVER", "ODBC Driver 17 for SQL Server")
 
 

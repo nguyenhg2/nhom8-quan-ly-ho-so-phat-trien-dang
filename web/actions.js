@@ -1,6 +1,6 @@
 function parseCsv(
   text,
-  required = ["MaHV", "NamHoc", "HocKy", "DiemTB", "XepLoaiHT", "XepLoaiRL"],
+  required = ["MaHV", "NamHoc", "HocKy", "DiemTB", "XepLoaiRL"],
 ) {
   const lines = text
     .replace(/^\uFEFF/, "")
@@ -25,19 +25,21 @@ function parseCsv(
         cell = "";
       } else cell += char;
     }
+    if (quoted) throw Error("CSV có dấu ngoặc kép chưa đóng");
     cells.push(cell.trim());
     return cells;
   };
   const headers = parse(lines[0]);
+  if (headers.some((x) => !x) || new Set(headers).size !== headers.length)
+    throw Error("CSV có tên cột trống hoặc trùng");
   if (!required.every((name) => headers.includes(name)))
     throw new Error(`CSV cần cột ${required.join(", ")}`);
-  return lines
-    .slice(1)
-    .map((line) =>
-      Object.fromEntries(
-        parse(line).map((value, index) => [headers[index], value]),
-      ),
-    );
+  return lines.slice(1).map((line, index) => {
+    const cells = parse(line);
+    if (cells.length !== headers.length)
+      throw Error(`Dòng dữ liệu ${index + 1} có số cột không khớp tiêu đề`);
+    return Object.fromEntries(headers.map((name, i) => [name, cells[i]]));
+  });
 }
 function openDialog(title, content, { wide = false, onClose } = {}) {
   const opener = document.activeElement;
@@ -100,6 +102,14 @@ function modal(title, subtitle, fields, submit, onSubmit) {
       await refreshDetails();
       dialog.close();
       notify(result?.message || "Đã lưu", !!result?.warning);
+      if (result?.errors?.length)
+        details(
+          "Các dòng CSV chưa được lưu",
+          table(
+            ["Dòng dữ liệu", "Mã học viên", "Lý do"],
+            result.errors.map((x) => [x.row, esc(x.MaHV), esc(x.error)]),
+          ),
+        );
     } catch (error) {
       const message = dialog.querySelector("#modal-error");
       if (dialog.open && message) message.textContent = error.message;
@@ -129,8 +139,24 @@ function renderField(item) {
     return `<input type="hidden" name="${name}" value="${val}">`;
   if (item.type === "checklist") {
     const checked = String(item.value || "").split(",");
-    return `<fieldset class="field full student-picker"><legend>${label}</legend>${(item.options || []).map((x) => `<label><input type="checkbox" name="${name}" value="${esc(x.value)}" ${checked.includes(x.value) ? "checked" : ""}>${esc(x.label)}</label>`).join("")}</fieldset>`;
+    return `<fieldset class="field full student-picker"><legend>${label}</legend><div class="picker-tools"><input type="search" data-picker-search placeholder="Tìm theo tên hoặc mã" aria-label="Tìm học viên trong danh sách"><span data-picker-count>${checked.filter(Boolean).length} đã chọn</span></div><div class="picker-list">${(
+      item.options || []
+    )
+      .map((x) => {
+        const parts = x.label.split(" · ");
+        return `<label class="student-option"><input type="checkbox" name="${name}" value="${esc(x.value)}" ${checked.includes(x.value) ? "checked" : ""}><span><strong>${esc(parts[0])}</strong><small>${esc(x.value)}</small></span></label>`;
+      })
+      .join(
+        "",
+      )}</div><div class="picker-tools">${button("Chọn các dòng đang hiện", "picker:select")}${button("Bỏ chọn", "picker:clear")}</div></fieldset>`;
   }
+  const limits = { ...inputLimits[item.name], ...item };
+  if (item.type === "date" && item.name !== "KyLuatDen")
+    limits.max = localToday();
+  const attributes = ["min", "max", "step", "minlength", "maxlength", "pattern"]
+    .filter((key) => limits[key] != null)
+    .map((key) => `${key}="${esc(limits[key])}"`)
+    .join(" ");
   if (item.type === "select")
     input = `<select name="${name}" ${required}><option value="">Chọn…</option>${(
       item.options || []
@@ -142,9 +168,9 @@ function renderField(item) {
       })
       .join("")}</select>`;
   else if (["textarea", "json"].includes(item.type))
-    input = `<textarea name="${name}" ${required} placeholder="${item.type === "json" ? 'Ví dụ: [{"QuanHe":"Bố","HoTen":"..."}]' : "Nhập nội dung"}">${val}</textarea>`;
+    input = `<textarea name="${name}" ${required} ${attributes} placeholder="Nhập nội dung">${val}</textarea>`;
   else
-    input = `<input name="${name}" type="${item.type || "text"}" ${required} value="${item.type === "file" ? "" : val}" ${item.type === "number" ? "step=any" : ""} ${item.suggestions ? `list="suggestions-${name}"` : ""} ${item.type === "file" ? `accept="${esc(item.accept || ".pdf,.png,.jpg,.jpeg")}"` : ""}>`;
+    input = `<input name="${name}" type="${item.type || "text"}" ${required} ${attributes} value="${item.type === "file" ? "" : val}" ${item.suggestions ? `list="suggestions-${name}"` : ""} ${item.type === "file" ? `accept="${esc(item.accept || ".csv")}"` : ""}>`;
   if (item.suggestions)
     input += `<datalist id="suggestions-${name}">${item.suggestions.map((value) => `<option value="${esc(value)}"></option>`).join("")}</datalist>`;
   return `<div class="field ${["textarea", "json", "file"].includes(item.type) ? "full" : ""}"><label>${label}${item.required !== false ? " *" : ""}${input}</label></div>`;
@@ -208,6 +234,7 @@ async function openStep(code, extra = {}) {
   if (!step) throw Error("Vai trò chưa được cấp quyền này");
   const defaults = {
     NamHoc: queryYear(),
+    HocKyXet: String(querySemester()),
     NgayLap: localToday(),
     NgayCap: localToday(),
     DonVi: state.user.PhamViDonVi,
@@ -252,6 +279,8 @@ async function openStep(code, extra = {}) {
     }
     if (editingResult && ["NamHoc", "HocKy"].includes(x.name))
       item.type = "hidden";
+    if (code === "1.2" && ["NamHoc", "HocKyXet"].includes(x.name))
+      item.type = "hidden";
     if (x.name === "DonVi" || x.name === "DsNguonId") item.type = "hidden";
     if (x.name === "MaHVList")
       Object.assign(item, {
@@ -289,6 +318,14 @@ async function openStep(code, extra = {}) {
       return result;
     },
   );
+  if (code === "1.2")
+    dialog.querySelector(".modal-body").insertAdjacentHTML(
+      "afterbegin",
+      detailList([
+        ["Kỳ xét", `HK${querySemester()} · ${queryYear()}`],
+        ["Đơn vị", state.user.PhamViDonVi],
+      ]),
+    );
   if (editingResult)
     dialog.querySelector(".modal-body").insertAdjacentHTML(
       "afterbegin",
@@ -316,6 +353,15 @@ async function openStep(code, extra = {}) {
 async function handleAction(action) {
   const [name, id, arg] = action.split(":");
   if (name === "print") return window.print();
+  if (name === "page") return changeTablePage(id, arg);
+  if (name === "picker") {
+    const picker = document.querySelector("dialog:last-child .student-picker");
+    picker.querySelectorAll(".student-option").forEach((row) => {
+      if (id === "clear" || !row.hidden)
+        row.querySelector("input").checked = id === "select";
+    });
+    return updatePickerCount(picker);
+  }
   if (name === "filter") return fillCandidates(id);
   if (name === "source-tab") return selectSourceTab(id);
   if (name === "candidate-detail") return showCandidate(id);
@@ -327,8 +373,8 @@ async function handleAction(action) {
       x.TenDot,
       detailList([
         ["Năm học", x.NamHoc],
-        ["Điểm học tập tối thiểu", x.DiemToiThieu],
-        ["Điểm chỉ huy tối thiểu", x.DiemChiHuyToiThieu],
+        ["Điểm học tập tối thiểu (hệ 4)", x.DiemToiThieu],
+        ["Điểm chỉ huy tối thiểu (hệ 4)", x.DiemChiHuyToiThieu],
         ["Rèn luyện tối thiểu", x.XepLoaiRLToiThieu],
       ]),
     );
@@ -404,9 +450,14 @@ async function handleAction(action) {
               },
             ]
           : []),
-        field("NgaySinh", "Ngày sinh", "date", x.NgaySinh, false),
-        field("Lop", "Lớp", "text", x.Lop, false),
-        field("KhoaHoc", "Khóa", "text", x.KhoaHoc, false),
+        field("NgaySinh", "Ngày sinh", "date", x.NgaySinh),
+        field("Lop", "Lớp", "text", x.Lop),
+        field("KhoaHoc", "Khóa", "select", x.KhoaHoc, true, [
+          "K58",
+          "K59",
+          "K60",
+          "K61",
+        ]),
         field("Email", "Email", "email", x.Email, false),
       ],
       "/api/students" + (id === "new" ? "" : "/" + id),
@@ -416,7 +467,8 @@ async function handleAction(action) {
   if (name === "source") {
     const x = state.cache.sources.find((x) => String(x.Id) === id);
     const data = await api(
-      "/api/candidates?year=" + encodeURIComponent(x.NamHoc),
+      "/api/candidates?" +
+        new URLSearchParams({ year: x.NamHoc, semester: x.HocKyXet }),
     );
     return form(
       `Sửa danh sách nguồn · ${x.TenDot}`,
@@ -472,15 +524,15 @@ async function handleAction(action) {
       fields.push(
         field(
           "DiemToiThieu",
-          "Điểm học tập tối thiểu",
+          "Điểm học tập tối thiểu (hệ 4)",
           "number",
-          x.DiemToiThieu ?? 7,
+          x.DiemToiThieu ?? 2.5,
         ),
         field(
           "DiemChiHuyToiThieu",
-          "Điểm chỉ huy tối thiểu",
+          "Điểm chỉ huy tối thiểu (hệ 4)",
           "number",
-          x.DiemChiHuyToiThieu ?? 0,
+          x.DiemChiHuyToiThieu ?? 2.5,
         ),
         field(
           "XepLoaiRLToiThieu",
@@ -604,13 +656,14 @@ async function handleAction(action) {
         const rows = parseCsv(
           await values.csv.text(),
           id === "students"
-            ? ["MaHV", "HoTen"]
-            : ["MaHV", "NamHoc", "HocKy", "DiemTB", "XepLoaiHT", "XepLoaiRL"],
+            ? ["MaHV", "HoTen", "NgaySinh", "Lop", "KhoaHoc"]
+            : ["MaHV", "NamHoc", "HocKy", "DiemTB", "XepLoaiRL"],
         );
         const result = await send("/api/" + id + "/bulk", { rows });
         return {
           message: `Đã lưu ${result.saved} dòng${result.errors.length ? "; lỗi dòng " + result.errors.map((x) => x.row).join(", ") : ""}`,
           warning: !!result.errors.length,
+          errors: result.errors,
         };
       },
     );
@@ -626,7 +679,7 @@ async function handleAction(action) {
     const sample =
       id === "students"
         ? "MaHV,HoTen,NgaySinh,Lop,KhoaHoc,Email\r\n202301134,Nguyễn Minh Anh,2004-05-20,CNTT3,K59,hv202301134@example.test\r\n"
-        : `MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy,KyLuatDen\r\n202301201,${queryYear()},1,8.2,Giỏi,Tốt,7.4,\r\n`;
+        : `MaHV,NamHoc,HocKy,DiemTB,XepLoaiRL,DiemChiHuy,KyLuatDen\r\n202301201,${queryYear()},${querySemester()},3.2,Tốt,3.1,\r\n`;
     const url = URL.createObjectURL(
       new Blob(["\ufeff" + sample], { type: "text/csv;charset=utf-8" }),
     );
@@ -649,6 +702,26 @@ document.addEventListener("click", async (event) => {
   if (sort) {
     const index = Number(sort.dataset.tableSort),
       body = sort.closest("table").tBodies[0];
+    const paged = sort.closest("[data-paged]");
+    if (paged) {
+      const data = state.cache.tables[paged.dataset.paged];
+      const desc = data.sortIndex === index && !data.desc;
+      const cmp = sort.textContent.includes("Họ tên")
+        ? comparePersonNames
+        : tableCollator.compare;
+      const cell = document.createElement("td");
+      const cellValue = (value) => {
+        cell.innerHTML = String(value);
+        return tableValue(cell);
+      };
+      data.rows.sort(
+        (a, b) =>
+          (desc ? -1 : 1) * cmp(cellValue(a[index]), cellValue(b[index])),
+      );
+      data.sortIndex = index;
+      data.desc = desc;
+      return changeTablePage(paged.dataset.paged, 1);
+    }
     sort.dataset.desc = sort.dataset.desc === "1" ? "0" : "1";
     const cmp = sort.textContent.includes("Họ tên")
       ? comparePersonNames
@@ -761,12 +834,36 @@ function showCorrectionValue(dialog) {
   const input = dialog.querySelector("[name=NoiDungDeNghi]");
   input.type = key === "NgaySinh" ? "date" : "text";
   input.value = "";
+  input.maxLength =
+    key === "TenDot" || key === "HoTen"
+      ? 100
+      : key === "Lop"
+        ? 40
+        : key === "KhoaHoc"
+          ? 3
+          : 500;
+  input.pattern = key === "KhoaHoc" ? "K[0-9]{2}" : "";
+  if (key === "NgaySinh") {
+    input.min = "1900-01-01";
+    input.max = localToday();
+  }
 }
 document.addEventListener("input", (event) => {
+  if (event.target.matches("[data-picker-search]")) {
+    const picker = event.target.closest(".student-picker"),
+      query = searchText(event.target.value);
+    picker
+      .querySelectorAll(".student-option")
+      .forEach(
+        (row) => (row.hidden = !searchText(row.textContent).includes(query)),
+      );
+  }
   if (event.target.matches("[data-table-search]"))
     filterVisibleTable(event.target);
 });
 document.addEventListener("change", (event) => {
+  if (event.target.closest(".student-picker"))
+    updatePickerCount(event.target.closest(".student-picker"));
   if (event.target.matches("[data-candidate]")) {
     const selected = state.cache.selectedCandidates;
     if (event.target.checked) selected.add(event.target.value);
@@ -796,11 +893,23 @@ document.addEventListener("keydown", (event) => {
   }
 });
 document.addEventListener("submit", async (event) => {
-  if (!["year-form", "student-search-form"].includes(event.target.id)) return;
+  if (
+    !["year-form", "student-search-form", "candidate-search-form"].includes(
+      event.target.id,
+    )
+  )
+    return;
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.target));
-  if (data.year) state.cache.year = data.year;
-  if ("search" in data) state.cache.search = data.search;
+  if (event.target.id === "candidate-search-form") {
+    Object.assign(state.cache, data);
+    return fillCandidates();
+  }
+  if (data.year) {
+    state.cache.year = data.year;
+    state.cache.semester = Number(data.semester);
+  }
+  if ("search" in data) Object.assign(state.cache, data);
   await navigate(state.page);
 });
 $("#login-form").onsubmit = async (event) => {
@@ -826,3 +935,16 @@ $("#menu-toggle").onclick = () => $(".sidebar").classList.toggle("open");
     showLogin();
   }
 })();
+
+function searchText(value) {
+  return String(value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replaceAll("đ", "d")
+    .replaceAll("Đ", "D")
+    .toLocaleLowerCase("vi");
+}
+function updatePickerCount(picker) {
+  picker.querySelector("[data-picker-count]").textContent =
+    `${picker.querySelectorAll("input[type=checkbox]:checked").length} đã chọn`;
+}
