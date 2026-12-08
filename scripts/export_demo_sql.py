@@ -66,51 +66,112 @@ def build() -> tuple[str, str]:
         ("hocvien", "Học viên"),
         ("quantri", "Quản trị hệ thống"),
     ]
-    units = ("Đại đội 1", "Đại đội 2", "Đại đội 3")
-    students = [
-        (
-            f"HV{i:06d}",
-            f"Học viên mẫu {i:02d}",
-            units[(i - 1) % 3],
-            f"CNTT{i % 3 + 1}",
-            "K59",
-        )
-        for i in range(1, 19)
+
+    def unit(group: int, cohort: int) -> str:
+        return f"Đại đội {group}{cohort}, Tiểu đoàn {group}" if group else "Hệ 3"
+
+    # Fictional people and identifiers; unit labels follow the academy examples.
+    profiles = [
+        ("Nguyễn Minh Quân", "2004-02-18", 1, 59, "CNTT3"),
+        ("Trần Quốc Bảo", "2004-07-09", 2, 58, "Đạn 1"),
+        ("Lê Hoàng Nam", "2005-01-23", 3, 60, "Thông tin"),
+        ("Phạm Đức Anh", "2005-11-04", 1, 60, "CNTT3"),
+        ("Hoàng Gia Huy", "2006-05-16", 2, 61, "Đạn 1"),
+        ("Vũ Tuấn Kiệt", "2006-09-27", 3, 61, "Thông tin"),
+        ("Đỗ Thanh Bình", "2005-03-12", 1, 59, "CNTT3"),
+        ("Bùi Nhật Minh", "2003-06-30", 2, 58, "Đạn 1"),
+        ("Ngô Văn Khánh", "2004-06-07", 4, 58, "Xe máy công binh"),
+        ("Đặng Hải Long", "2004-08-21", 1, 59, "CNTT3"),
+        ("Phan Anh Tuấn", "2005-10-02", 2, 60, "Đạn 1"),
+        ("Võ Đức Thịnh", "2005-04-14", 4, 60, "Xe máy công binh"),
+        ("Nguyễn Thị Ngọc Anh", "2005-02-26", 1, 59, "CNTT3"),
+        ("Trần Thị Thu Hà", "2006-05-19", 2, 61, "Đạn 1"),
+        ("Lê Thị Minh Châu", "2006-09-11", 0, 61, "DKNN"),
+        ("Phạm Thị Bảo Ngọc", "2004-10-25", 1, 59, "CNTT3"),
+        ("Hoàng Thị Thanh Huyền", "2003-12-03", 2, 58, "Đạn 1"),
+        ("Vũ Thị Mai Anh", "2005-01-17", 0, 60, "DKNN"),
     ]
+    students = []
+    for i, (name, born, group, cohort, school_class) in enumerate(profiles, 1):
+        year = 1964 + cohort
+        code = f"{year}01{200 + i:03d}"
+        course = f"K{cohort}" if group else f"DKNN {year}"
+        students.append(
+            (
+                code,
+                name,
+                born,
+                unit(group, cohort),
+                school_class,
+                course,
+                f"hv{code}@example.test",
+            )
+        )
+    scores = (
+        8.2,
+        7.6,
+        6.8,
+        8.7,
+        7.1,
+        9.0,
+        8.4,
+        7.8,
+        6.6,
+        8.0,
+        7.4,
+        8.8,
+        7.9,
+        6.9,
+        8.6,
+        9.2,
+        7.3,
+        8.1,
+    )
     results = [
         (
             code,
             "2026-2027",
             1,
-            round(6.0 + i * 0.17, 2),
-            "Khá" if i < 12 else "Giỏi",
-            "Tốt" if i % 5 else "Khá",
-            7.5,
+            scores[i - 1],
+            (
+                "Xuất sắc"
+                if scores[i - 1] >= 9
+                else (
+                    "Giỏi"
+                    if scores[i - 1] >= 8
+                    else "Khá" if scores[i - 1] >= 7 else "Trung bình"
+                )
+            ),
+            "Xuất sắc" if i in (6, 16) else "Khá" if i % 5 == 0 else "Tốt",
+            round(6.5 + (i * 3 % 8) * 0.3, 1),
+            "Giấy khen học tập" if i in (6, 16) else None,
             None,
         )
         for i, (code, *_rest) in enumerate(students, 1)
     ]
     members = [
-        (
-            f"DV{i:03d}",
-            f"Đảng viên mẫu {i}",
-            units[(i - 1) % 3],
-            "2024-01-01",
-            "2024-01-01",
-        )
-        for i in range(1, 7)
+        ("DV001", "Nguyễn Văn Thành", unit(1, 59), "2022-06-15", "2022-09-01"),
+        ("DV002", "Trần Đức Cường", unit(2, 58), "2021-07-21", "2022-01-10"),
+        ("DV003", "Lê Quang Huy", unit(3, 60), "2022-03-12", "2022-08-01"),
+        ("DV004", "Phạm Xuân Bắc", unit(1, 59), "2020-11-09", "2021-02-01"),
+        ("DV005", "Bùi Việt Anh", unit(4, 58), "2021-05-23", "2022-09-01"),
+        ("DV006", "Đỗ Minh Tùng", unit(0, 59), "2022-08-17", "2023-01-01"),
     ]
     accounts = [
-        ("canbo1", "canbo", "Cán bộ quản lý 1", "Đại đội 1", None),
-        ("chiuy1", "chiuy", "Chi ủy Đại đội 1", "Đại đội 1", None),
-        ("tochuc1", "tochuc", "Cán bộ tổ chức", None, None),
-        ("hocvien1", "hocvien", "Học viên mẫu 01", "Đại đội 1", "HV000001"),
-        ("admin", "quantri", "Quản trị hệ thống", None, None),
+        ("canbo1", "canbo", "Nguyễn Văn Hòa", unit(1, 59), None),
+        ("chiuy1", "chiuy", "Trần Minh Đức", unit(1, 59), None),
+        ("tochuc1", "tochuc", "Lê Quốc Thắng", None, None),
+        ("hocvien1", "hocvien", students[0][1], unit(1, 59), students[0][0]),
+        ("admin", "quantri", "Phạm Anh Tuấn", None, None),
     ]
     data_parts = [
         "-- Synthetic demo data shared by the installer and app startup.",
         insert("NHOMNGUOIDUNG", ("MaNhom", "TenNhom"), roles),
-        insert("HOCVIEN", ("MaHV", "HoTen", "DonVi", "Lop", "KhoaHoc"), students),
+        insert(
+            "HOCVIEN",
+            ("MaHV", "HoTen", "NgaySinh", "DonVi", "Lop", "KhoaHoc", "Email"),
+            students,
+        ),
         insert(
             "KETQUAHTRL",
             (
@@ -121,11 +182,12 @@ def build() -> tuple[str, str]:
                 "XepLoaiHT",
                 "XepLoaiRL",
                 "DiemChiHuy",
+                "KhenThuong",
                 "KyLuatDen",
             ),
             results,
         ),
-        "UPDATE KETQUAHTRL SET KyLuatDen=DATEADD(DAY,30,CONVERT(date,GETDATE())) WHERE MaHV=N'HV000005';",
+        f"UPDATE KETQUAHTRL SET KyLuatDen=DATEADD(DAY,30,CONVERT(date,GETDATE())) WHERE MaHV=N'{students[4][0]}';",
         insert(
             "DANGVIEN",
             ("MaDV", "HoTen", "DonVi", "NgayChinhThuc", "NgayBatDauCungHoc"),
@@ -149,7 +211,7 @@ def build() -> tuple[str, str]:
                 "TrangThaiDuyet",
                 "NguoiTao",
             ),
-            [("Đợt 1", "2026-2027", 7.0, "Khá", 3, "tochuc1")],
+            [("Rà soát nguồn học kỳ I", "2026-2027", 7.0, "Khá", 3, "tochuc1")],
         ),
         insert(
             "QUYEN",

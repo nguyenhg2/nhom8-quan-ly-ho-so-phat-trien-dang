@@ -23,6 +23,14 @@ const dateText = (value) =>
         year: "numeric",
       }).format(new Date(value.slice(0, 10) + "T00:00:00"))
     : "—";
+const ageText = (birth) => {
+  if (!birth) return "—";
+  const [year, month, day] = birth.slice(0, 10).split("-").map(Number);
+  const today = new Date();
+  return today.getFullYear() - year -
+    (today.getMonth() + 1 < month ||
+    (today.getMonth() + 1 === month && today.getDate() < day) ? 1 : 0);
+};
 const dateTimeText = (value) =>
   value
     ? new Intl.DateTimeFormat("vi-VN", {

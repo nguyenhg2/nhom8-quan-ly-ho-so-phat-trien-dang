@@ -105,7 +105,7 @@ def need(cursor, table: str, student: str, label: str, extra: str = ""):
 
 def student_row(cursor, student: str, user: dict):
     record = row(
-        cursor, "SELECT MaHV,HoTen,DonVi,Lop FROM HOCVIEN WHERE MaHV=?", student
+        cursor, "SELECT MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email FROM HOCVIEN WHERE MaHV=?", student
     )
     if not record:
         fail("Không tìm thấy học viên", 404)

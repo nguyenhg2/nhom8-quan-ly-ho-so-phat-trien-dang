@@ -263,7 +263,7 @@ async function renderCaseCore() {
           ? ""
           : button("Ghi nhận nghiệp vụ", "goto-workflow", "primary"),
     ) +
-    `<section class="detail-header"><div><p class="eyebrow">HỌC VIÊN</p><h2>${esc(s.HoTen)}</h2><p>${esc(s.MaHV)} · ${esc(s.Lop || "Chưa có lớp")} · ${esc(s.DonVi)}</p></div><div>${pill(item.decisions.some((x) => x.Loai === "Chính thức") ? "Đã chính thức" : item.steps.LEKETNAP.length ? "Đang dự bị" : item.source.some((x) => x.TrangThaiDuyet === 3) ? "Trong nguồn" : "Chờ xét")}</div></section><div class="detail-grid"><div class="card timeline"><h2>Tiến trình hồ sơ</h2>${groups
+    `<section class="detail-header"><div><p class="eyebrow">HỌC VIÊN</p><h2>${esc(s.HoTen)}</h2><p>${esc(s.MaHV)} · ${esc(s.Lop || "Chưa có lớp")} · ${esc(s.DonVi)}</p><p>Ngày sinh: ${dateText(s.NgaySinh)} · ${s.NgaySinh ? `${ageText(s.NgaySinh)} tuổi` : "Chưa rõ tuổi"} · Khóa ${esc(s.KhoaHoc || "—")}</p>${s.Email ? `<p>Email: ${esc(s.Email)}</p>` : ""}</div><div>${pill(item.decisions.some((x) => x.Loai === "Chính thức") ? "Đã chính thức" : item.steps.LEKETNAP.length ? "Đang dự bị" : item.source.some((x) => x.TrangThaiDuyet === 3) ? "Trong nguồn" : "Chờ xét")}</div></section><div class="detail-grid"><div class="card timeline"><h2>Tiến trình hồ sơ</h2>${groups
       .map(
         ([title, prefix]) =>
           `<div class="timeline-group"><h3>${title}</h3>${(
@@ -310,10 +310,11 @@ async function renderStudents() {
 }
 function fillStudentTable(rows) {
   $("#students-table").innerHTML = table(
-    ["Mã", "Họ tên", "Đơn vị", "Lớp", "Khóa", "Trạng thái", ""],
+    ["Mã", "Họ tên", "Ngày sinh", "Đơn vị", "Lớp", "Khóa", "Trạng thái", ""],
     rows.map((x) => [
       `<a class="row-link" href="#" data-case="${esc(x.MaHV)}">${esc(x.MaHV)}</a>`,
       esc(x.HoTen),
+      dateText(x.NgaySinh),
       esc(x.DonVi),
       esc(x.Lop),
       esc(x.KhoaHoc),

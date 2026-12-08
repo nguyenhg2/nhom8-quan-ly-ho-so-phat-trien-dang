@@ -61,7 +61,7 @@ def delete(client, path, data=None):
     )
 
 
-def upload(client, student="HV000007"):
+def upload(client, student="202301207"):
     result = client.post(
         "/api/files",
         data={"ma": student},
@@ -87,11 +87,11 @@ def test_complete_case_and_controls(clients):
     canbo, chiuy, tochuc, hocvien, admin = (
         clients[key] for key in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
     )
-    target = "HV000007"  # synthetic student in Đại đội 1
+    target = "202301207"  # synthetic student in Đại đội 159, Tiểu đoàn 1
     ok(post(canbo, "/api/students", {"MaHV": "HVTEST001", "HoTen": "Học viên thử"}))
     ok(patch(canbo, "/api/students/HVTEST001", {"HoTen": "Học viên đã sửa"}))
     assert delete(chiuy, "/api/students/HVTEST001").status_code == 403
-    assert delete(canbo, "/api/students/HV000002").status_code == 403
+    assert delete(canbo, "/api/students/202201202").status_code == 403
     ok(delete(canbo, "/api/students/HVTEST001"))
     assert delete(canbo, f"/api/students/{target}").status_code == 409
     ok(
@@ -120,7 +120,7 @@ def test_complete_case_and_controls(clients):
     with connect() as connection:
         outside_result = (
             connection.cursor()
-            .execute("SELECT TOP 1 Id FROM KETQUAHTRL WHERE MaHV=N'HV000002'")
+            .execute("SELECT TOP 1 Id FROM KETQUAHTRL WHERE MaHV=N'202201202'")
             .fetchval()
         )
     assert delete(canbo, f"/api/results/{outside_result}").status_code == 404
@@ -155,7 +155,7 @@ def test_complete_case_and_controls(clients):
         post(
             canbo,
             "/api/actions/1.4",
-            {"MaHV": "HV000002", "SoGiay": "X", "NgayCap": "2024-09-10"},
+            {"MaHV": "202201202", "SoGiay": "X", "NgayCap": "2024-09-10"},
         ).status_code
         == 403
     )
@@ -166,7 +166,7 @@ def test_complete_case_and_controls(clients):
             {
                 "rows": [
                     {
-                        "MaHV": "HV000010",
+                        "MaHV": "202301210",
                         "NamHoc": "2024-2025",
                         "HocKy": 1,
                         "DiemTB": 8.0,
@@ -175,7 +175,7 @@ def test_complete_case_and_controls(clients):
                         "HinhThucKyLuat": "Cảnh cáo thử",
                     },
                     {
-                        "MaHV": "HV000002",
+                        "MaHV": "202201202",
                         "NamHoc": "2024-2025",
                         "HocKy": 1,
                         "DiemTB": 8.0,
@@ -183,7 +183,7 @@ def test_complete_case_and_controls(clients):
                         "XepLoaiRL": "Tốt",
                     },
                     {
-                        "MaHV": "HV000013",
+                        "MaHV": "202301213",
                         "NamHoc": "2024-2025",
                         "HocKy": 1,
                         "DiemTB": 11,
@@ -199,7 +199,7 @@ def test_complete_case_and_controls(clients):
         bulk_cipher = (
             connection.cursor()
             .execute(
-                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=N'HV000010' AND NamHoc=N'2024-2025'"
+                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=N'202301210' AND NamHoc=N'2024-2025'"
             )
             .fetchval()
         )
@@ -257,7 +257,7 @@ def test_complete_case_and_controls(clients):
         )
     assert saved[0] == 8.0 and saved[1] == encrypted_discipline
     row = {
-        "MaHV": "HV000010",
+        "MaHV": "202301210",
         "NamHoc": "2024-2025",
         "HocKy": 1,
         "DiemTB": 8.1,
@@ -269,7 +269,7 @@ def test_complete_case_and_controls(clients):
         assert (
             connection.cursor()
             .execute(
-                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=N'HV000010' AND NamHoc=N'2024-2025'"
+                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=N'202301210' AND NamHoc=N'2024-2025'"
             )
             .fetchval()
             == bulk_cipher
@@ -284,7 +284,7 @@ def test_complete_case_and_controls(clients):
         assert (
             connection.cursor()
             .execute(
-                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=N'HV000010' AND NamHoc=N'2024-2025'"
+                "SELECT HinhThucKyLuat FROM KETQUAHTRL WHERE MaHV=N'202301210' AND NamHoc=N'2024-2025'"
             )
             .fetchval()
             is None
@@ -337,7 +337,7 @@ def test_complete_case_and_controls(clients):
         next(x for x in candidates["items"] if x["MaHV"] == target)["eligible"] is True
     )
     assert (
-        next(x for x in candidates["items"] if x["MaHV"] == "HV000010")["eligible"]
+        next(x for x in candidates["items"] if x["MaHV"] == "202301210")["eligible"]
         is False
     )
     source = ok(
@@ -346,7 +346,7 @@ def test_complete_case_and_controls(clients):
             "/api/actions/1.2",
             {
                 "TenDot": "Đợt thử",
-                "DonVi": "Đại đội 1",
+                "DonVi": "Đại đội 159, Tiểu đoàn 1",
                 "NamHoc": "2024-2025",
                 "NgayLap": "2024-09-01",
                 "MaHVList": target,
@@ -406,7 +406,7 @@ def test_complete_case_and_controls(clients):
     collection_id = ok(post(tochuc, "/api/collection-requests", collection_data))["id"]
     other_request = {
         **collection_data,
-        "MaHV": "HV000002",
+        "MaHV": "202201202",
         "NoiDungDeNghi": "<script>alert(1)</script>",
     }
     other_request.pop("CanhBaoId")
@@ -442,13 +442,13 @@ def test_complete_case_and_controls(clients):
     with connect() as connection:
         cursor = connection.cursor()
         cursor.execute(
-            "INSERT PHIEUXACMINH(MaHV,SoPhieu,NgayLap,KetQua,NguoiTao) OUTPUT inserted.Id VALUES(N'HV000002',N'XM-khac','2025-02-10',N'Đạt',N'tochuc1')"
+            "INSERT PHIEUXACMINH(MaHV,SoPhieu,NgayLap,KetQua,NguoiTao) OUTPUT inserted.Id VALUES(N'202201202',N'XM-khac','2025-02-10',N'Đạt',N'tochuc1')"
         )
         other_sheet = cursor.fetchone()[0]
         cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
         cursor.execute(
             "INSERT CT_PHIEUXACMINH(PhieuId,NoiDung,KetQua) OUTPUT inserted.Id "
-            "VALUES(?,ENCRYPTBYKEY(KEY_GUID('HoSoAES'),N'Ngoài đơn vị',1,CONVERT(VARBINARY(128),N'HV000002')),N'Đạt')",
+            "VALUES(?,ENCRYPTBYKEY(KEY_GUID('HoSoAES'),N'Ngoài đơn vị',1,CONVERT(VARBINARY(128),N'202201202')),N'Đạt')",
             other_sheet,
         )
         other_detail = cursor.fetchone()[0]
@@ -494,7 +494,7 @@ def test_complete_case_and_controls(clients):
             "/api/actions/1.2",
             {
                 "TenDot": "Đợt nháp",
-                "DonVi": "Đại đội 1",
+                "DonVi": "Đại đội 159, Tiểu đoàn 1",
                 "NamHoc": "2024-2025",
                 "NgayLap": "2024-09-02",
                 "MaHVList": target,
@@ -775,7 +775,7 @@ def test_complete_case_and_controls(clients):
         cursor.execute("OPEN SYMMETRIC KEY HoSoAES DECRYPTION BY CERTIFICATE HoSoCert")
         assert (
             cursor.execute(
-                "SELECT DECRYPTBYKEY(NoiDung,1,CONVERT(VARBINARY(128),N'HV000002')) FROM CT_PHIEUXACMINH WHERE Id=?",
+                "SELECT DECRYPTBYKEY(NoiDung,1,CONVERT(VARBINARY(128),N'202201202')) FROM CT_PHIEUXACMINH WHERE Id=?",
                 detail_id,
             ).fetchval()
             is None
@@ -1155,7 +1155,11 @@ def test_complete_case_and_controls(clients):
         post(
             tochuc,
             "/api/actions/3.7",
-            {"TuNgay": "2024-01-01", "DenNgay": "2026-12-31", "DonVi": "Đại đội 1"},
+            {
+                "TuNgay": "2024-01-01",
+                "DenNgay": "2026-12-31",
+                "DonVi": "Đại đội 159, Tiểu đoàn 1",
+            },
         )
     )
     assert report["stats"]["ket_nap"] == 1
@@ -1164,7 +1168,7 @@ def test_complete_case_and_controls(clients):
     printed = tochuc.get(print_url)
     assert printed.status_code == 200
     assert "BÁO CÁO KẾT QUẢ PHÁT TRIỂN ĐẢNG" in printed.text
-    assert "Đại đội 1" in printed.text
+    assert "Đại đội 159, Tiểu đoàn 1" in printed.text
     assert printed.headers["cache-control"] == "no-store"
     assert "Chỉ tiêu" in tochuc.get(f"/api/reports/{report['report_id']}/csv").text
     assert canbo.get(print_url).status_code == 403
@@ -1176,7 +1180,7 @@ def test_complete_case_and_controls(clients):
             "/api/corrections",
             {
                 "BangDuLieu": "HOCVIEN",
-                "KhoaBanGhi": "HV000001",
+                "KhoaBanGhi": "202301201",
                 "TruongDuLieu": "Lop",
                 "NoiDungDeNghi": "CNTT9",
                 "LyDo": "Lớp cũ không đúng",
@@ -1198,10 +1202,10 @@ def test_complete_case_and_controls(clients):
     )
     with connect() as connection:
         connection.cursor().execute(
-            "INSERT TONGHOPYKIEN(MaHV,NgayLap,YKienDoan,YKienCuTru,KetLuan,NguoiTao) VALUES(N'HV000001','2026-01-01',N'Ý kiến nội bộ',N'Ý kiến nội bộ',N'Cần xác minh','chiuy1')"
+            "INSERT TONGHOPYKIEN(MaHV,NgayLap,YKienDoan,YKienCuTru,KetLuan,NguoiTao) VALUES(N'202301201','2026-01-01',N'Ý kiến nội bộ',N'Ý kiến nội bộ',N'Cần xác minh','chiuy1')"
         )
-    assert ok(chiuy.get("/api/cases/HV000001"))["steps"]["TONGHOPYKIEN"]
-    own = ok(hocvien.get("/api/cases/HV000001"))
+    assert ok(chiuy.get("/api/cases/202301201"))["steps"]["TONGHOPYKIEN"]
+    own = ok(hocvien.get("/api/cases/202301201"))
     assert own["steps"]["TONGHOPYKIEN"] == []
     assert own["student"]["Lop"] == "CNTT9"
     assert any(
@@ -1212,7 +1216,7 @@ def test_complete_case_and_controls(clients):
         assert (
             len(
                 connection.cursor()
-                .execute("SELECT MaKiemTra FROM HOCVIEN WHERE MaHV=N'HV000001'")
+                .execute("SELECT MaKiemTra FROM HOCVIEN WHERE MaHV=N'202301201'")
                 .fetchval()
             )
             == 64
@@ -1316,7 +1320,7 @@ def test_complete_case_and_controls(clients):
             {
                 "TenKeHoach": "Kế hoạch thử",
                 "NamHoc": "2024-2025",
-                "DonVi": "Đại đội 1",
+                "DonVi": "Đại đội 159, Tiểu đoàn 1",
                 "ChiTieuNguon": 2,
                 "ChiTieuKetNap": 1,
             },
@@ -1333,12 +1337,12 @@ def test_complete_case_and_controls(clients):
         post(
             tochuc,
             f"/api/plans/{plan}/milestones",
-            {"MaHV": "HV000001", "CongDoan": "Thẩm tra", "MocKeHoach": "2024-01-01"},
+            {"MaHV": "202301201", "CongDoan": "Thẩm tra", "MocKeHoach": "2024-01-01"},
         )
     )
     ok(patch(chiuy, f"/api/plans/{plan}/approve"))
     assert any(
-        item["MaHV"] == "HV000001" and item["Loai"] == "LECH_KH"
+        item["MaHV"] == "202301201" and item["Loai"] == "LECH_KH"
         for item in ok(tochuc.get("/api/alerts"))
     )
     indicator = next(
@@ -1346,7 +1350,7 @@ def test_complete_case_and_controls(clients):
         for item in ok(canbo.get("/api/source-indicators"))
         if item["NamHoc"] == "2024-2025"
     )
-    assert indicator["DonVi"] == "Đại đội 1"
+    assert indicator["DonVi"] == "Đại đội 159, Tiểu đoàn 1"
     assert indicator["SoDuDieuKien"] == 1
     assert indicator["SoTrongNguon"] == 1
     assert indicator["ChiTieuNguon"] == 2
@@ -1436,7 +1440,7 @@ def test_bad_login_locks_account(clients):
                 "MatKhau": "TestPass12345!",
                 "MaNhom": "canbo",
                 "HoTen": "Tài khoản thử",
-                "PhamViDonVi": "Đại đội 1",
+                "PhamViDonVi": "Đại đội 159, Tiểu đoàn 1",
             },
         )
     )
@@ -1784,7 +1788,7 @@ def test_report_target_matches_period(clients):
     with connect() as connection:
         connection.cursor().executemany(
             "INSERT KEHOACHPTD(TenKeHoach,NamHoc,DonVi,ChiTieuNguon,ChiTieuKetNap,TrangThaiDuyet,NguoiTao) "
-            "VALUES(?,?,N'Đại đội 1',0,?,?,N'test')",
+            "VALUES(?,?,N'Đại đội 159, Tiểu đoàn 1',0,?,?,N'test')",
             [
                 ("Kế hoạch năm sau", "2026-2027", 9, 3),
                 ("Kế hoạch chưa duyệt", "2024-2025", 8, 0),
@@ -1794,7 +1798,11 @@ def test_report_target_matches_period(clients):
         post(
             clients["tochuc"],
             "/api/actions/3.7",
-            {"TuNgay": "2024-09-01", "DenNgay": "2025-08-31", "DonVi": "Đại đội 1"},
+            {
+                "TuNgay": "2024-09-01",
+                "DenNgay": "2025-08-31",
+                "DonVi": "Đại đội 159, Tiểu đoàn 1",
+            },
         )
     )["stats"]
     assert stats["chi_tieu_ket_nap"] == 1
@@ -1831,7 +1839,7 @@ def test_edit_and_delete_pending_plans_and_criteria(clients):
     plan = {
         "TenKeHoach": "Kế hoạch nháp",
         "NamHoc": "2022-2023",
-        "DonVi": "Đại đội 1",
+        "DonVi": "Đại đội 159, Tiểu đoàn 1",
         "ChiTieuNguon": 2,
         "ChiTieuKetNap": 1,
     }
@@ -1840,12 +1848,14 @@ def test_edit_and_delete_pending_plans_and_criteria(clients):
         post(
             tochuc,
             f"/api/plans/{plan_id}/milestones",
-            {"MaHV": "HV000001", "CongDoan": "Thẩm tra", "MocKeHoach": "2023-01-01"},
+            {"MaHV": "202301201", "CongDoan": "Thẩm tra", "MocKeHoach": "2023-01-01"},
         )
     )
     assert (
         patch(
-            tochuc, f"/api/plans/{plan_id}", {**plan, "DonVi": "Đại đội 2"}
+            tochuc,
+            f"/api/plans/{plan_id}",
+            {**plan, "DonVi": "Đại đội 258, Tiểu đoàn 2"},
         ).status_code
         == 409
     )
@@ -1880,20 +1890,37 @@ def test_demo_cases_cover_stages(clients):
         item["MaHV"]: item["TienTrinh"]
         for item in ok(clients["tochuc"].get("/api/cases"))
     }
-    assert cases["HVDEMO01"] == "Trong nguồn"
-    assert cases["HVDEMO02"] == "Đang thẩm tra"
-    assert cases["HVDEMO03"] == "Đảng viên dự bị"
-    assert cases["HVDEMO04"] == "Đảng viên chính thức"
-    detail = ok(clients["tochuc"].get("/api/cases/HVDEMO04"))
-    assert detail["verification_details"][0]["NoiDung"] == "Xác minh thân nhân giả lập"
-    assert detail["biodata"]["LichSuBanThan"] == "Thông tin giả lập"
+    assert cases["202301221"] == "Trong nguồn"
+    assert cases["202301222"] == "Đang thẩm tra"
+    assert cases["202301223"] == "Đảng viên dự bị"
+    assert cases["202301224"] == "Đảng viên chính thức"
+    detail = ok(clients["tochuc"].get("/api/cases/202301224"))
+    assert detail["student"]["HoTen"] == "Phạm Quốc Việt"
+    assert detail["student"]["NgaySinh"] == "2004-03-09"
+    assert detail["student"]["Lop"] == "CNTT3"
+    assert detail["student"]["DonVi"] == "Đại đội 159, Tiểu đoàn 1"
+    assert detail["student"]["Email"] == "hv202301224@example.test"
+    assert (
+        detail["verification_details"][0]["NoiDung"]
+        == "Đối chiếu thông tin thân nhân trong lý lịch"
+    )
+    assert (
+        detail["biodata"]["LichSuBanThan"]
+        == "Học tập tại Học viện Kỹ thuật Quân sự từ năm 2023."
+    )
     assert detail["decisions"][-1]["Loai"] == "Chính thức"
-    code = "HVDEMO04"
+    code = "202301224"
     sheet = detail["steps"]["PHIEUXACMINH"][0]["Id"]
     path = f"/api/cases/{code}/documents/PHIEUXACMINH/{sheet}/print"
     printed = clients["tochuc"].get(path)
-    assert printed.status_code == 200 and "Xác minh thân nhân giả lập" in printed.text
-    assert "Xác minh thân nhân giả lập" not in clients["chiuy"].get(path).text
+    assert (
+        printed.status_code == 200
+        and "Đối chiếu thông tin thân nhân trong lý lịch" in printed.text
+    )
+    assert (
+        "Đối chiếu thông tin thân nhân trong lý lịch"
+        not in clients["chiuy"].get(path).text
+    )
     assert clients["canbo"].get(path).status_code == 404
     assert clients["hocvien"].get(path).status_code == 403
     decision = detail["decisions"][-1]["Id"]
@@ -1908,7 +1935,7 @@ def test_demo_cases_cover_stages(clients):
     with connect() as connection:
         connection.cursor().execute(
             "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) "
-            "VALUES(N'demo_student',?,N'hocvien',N'Học viên minh họa 4',N'Đại đội 1',?)",
+            "VALUES(N'demo_student',?,N'hocvien',N'Phạm Quốc Việt',N'Đại đội 159, Tiểu đoàn 1',?)",
             password_hash("DemoStudent@12345"),
             code,
         )
@@ -1924,7 +1951,10 @@ def test_demo_cases_cover_stages(clients):
         bio_id = detail["steps"]["LYLICH"][0]["Id"]
         bio_print = student.get(f"/api/cases/{code}/documents/LYLICH/{bio_id}/print")
         assert bio_print.status_code == 200
-        assert "Thông tin giả lập" not in bio_print.text and "••••••" in bio_print.text
+        assert (
+            "Học tập tại Học viện Kỹ thuật Quân sự từ năm 2023." not in bio_print.text
+            and "••••••" in bio_print.text
+        )
         assert student.get(path).status_code == 404
         assert (
             student.get(
@@ -1939,7 +1969,7 @@ def test_demo_cases_cover_stages(clients):
 def test_case_search_reaches_beyond_first_200(clients):
     with connect() as connection:
         connection.cursor().executemany(
-            "INSERT HOCVIEN(MaHV,HoTen,DonVi) VALUES(?,?,N'Đại đội 1')",
+            "INSERT HOCVIEN(MaHV,HoTen,DonVi) VALUES(?,?,N'Đại đội 159, Tiểu đoàn 1')",
             [(f"ZZZ{i:03d}", f"Học viên tìm kiếm {i}") for i in range(210)],
         )
     initial = ok(clients["canbo"].get("/api/cases"))

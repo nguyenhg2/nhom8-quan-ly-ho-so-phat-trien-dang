@@ -37,7 +37,12 @@ def sample_pdf() -> bytes:
 
 def seed_demo_cases() -> dict:
     """Create four staged examples only when explicitly run on demo accounts."""
-    samples = [(f"HVDEMO{i:02d}", f"Học viên minh họa {i}", i - 1) for i in range(1, 5)]
+    samples = [
+        ("202301221", "Nguyễn Hà Phong", "2005-04-11", 0),
+        ("202301222", "Trần Minh Khôi", "2004-06-06", 1),
+        ("202301223", "Lê Đức Mạnh", "2005-07-18", 2),
+        ("202301224", "Phạm Quốc Việt", "2004-03-09", 3),
+    ]
     with transaction() as connection:
         cursor = connection.cursor()
         if cursor.execute(
@@ -56,21 +61,23 @@ def seed_demo_cases() -> dict:
         if (
             not all(users.values())
             or not cursor.execute(
-                "SELECT 1 FROM HOCVIEN WHERE MaHV=N'HV000001' AND HoTen=N'Học viên mẫu 01'"
+                "SELECT 1 FROM HOCVIEN WHERE MaHV=N'202301201' AND HoTen=N'Nguyễn Minh Quân'"
             ).fetchone()
         ):
             raise RuntimeError("Chỉ tạo hồ sơ minh họa trên CSDL demo")
         canbo, chiuy, tochuc = (users[name] for name in ("canbo1", "chiuy1", "tochuc1"))
         pdf_dir = ROOT / "data" / "uploads"
         pdf_dir.mkdir(parents=True, exist_ok=True)
-        for code, name, _ in samples:
+        for code, name, born, _ in samples:
             cursor.execute(
-                "INSERT HOCVIEN(MaHV,HoTen,DonVi,Lop,KhoaHoc) VALUES(?,?,?,?,?)",
+                "INSERT HOCVIEN(MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email) VALUES(?,?,?,?,?,?,?)",
                 code,
                 name,
+                born,
                 canbo["PhamViDonVi"],
-                "CNTT1",
+                "CNTT3",
                 "K59",
+                f"hv{code}@example.test",
             )
             perform(
                 cursor,
@@ -100,12 +107,12 @@ def seed_demo_cases() -> dict:
                 "NamHoc": "2025-2026",
                 "DonVi": canbo["PhamViDonVi"],
                 "NgayLap": "2025-01-02",
-                "MaHVList": ",".join(code for code, _, _ in samples),
+                "MaHVList": ",".join(sample[0] for sample in samples),
             },
             canbo,
         )["list_id"]
         perform(cursor, "1.3", {"DsNguonId": source, "KetQua": "Thông qua"}, chiuy)
-        for code, _, stage in samples:
+        for code, name, _, stage in samples:
             if stage == 0:
                 continue
             file = f"{code}_{uuid.uuid5(uuid.NAMESPACE_DNS, code).hex}.pdf"
@@ -114,7 +121,12 @@ def seed_demo_cases() -> dict:
                 return perform(cursor, step, {"MaHV": code, **values}, actor)
 
             run("1.4", canbo, SoGiay=f"CN-{code}", NgayCap="2025-01-04")
-            run("1.5", chiuy, NgayNop="2025-01-06", NoiDung="Đơn xin vào Đảng giả lập")
+            run(
+                "1.5",
+                chiuy,
+                NgayNop="2025-01-06",
+                NoiDung=f"Tôi, {name}, tự nguyện xin vào Đảng và cam kết tiếp tục học tập, rèn luyện.",
+            )
             run(
                 "1.6",
                 chiuy,
@@ -123,9 +135,15 @@ def seed_demo_cases() -> dict:
                 DanToc="Kinh",
                 TonGiao="Không",
                 NoiO="Hà Nội",
-                LichSuBanThan="Thông tin giả lập",
+                LichSuBanThan="Học tập tại Học viện Kỹ thuật Quân sự từ năm 2023.",
                 ThanNhan=[
-                    {"QuanHe": "Bố", "HoTen": "Thân nhân minh họa", "TonGiao": "Không"}
+                    {
+                        "QuanHe": "Bố",
+                        "HoTen": name.split()[0] + " Văn Hùng",
+                        "NamSinh": 1974,
+                        "NgheNghiep": "Giáo viên",
+                        "TonGiao": "Không",
+                    }
                 ],
             )
             run("1.7", chiuy, SoNQ=f"DOAN-{code}", NgayNQ="2025-01-08", TepDinhKem=file)
@@ -137,7 +155,10 @@ def seed_demo_cases() -> dict:
                 NgayLap="2025-01-10",
                 KetQua="Đã xác minh",
                 ChiTietXacMinh=[
-                    {"NoiDung": "Xác minh thân nhân giả lập", "KetQua": "Phù hợp"}
+                    {
+                        "NoiDung": "Đối chiếu thông tin thân nhân trong lý lịch",
+                        "KetQua": "Phù hợp",
+                    }
                 ],
             )
             if stage == 1:
@@ -176,7 +197,12 @@ def seed_demo_cases() -> dict:
             run("2.8", chiuy, NgayLe="2025-02-05", MaDVGiupDo="DV001")
             if stage == 2:
                 continue
-            run("3.1", chiuy, NgayNop="2026-02-06", NoiDung="Tự kiểm điểm giả lập")
+            run(
+                "3.1",
+                chiuy,
+                NgayNop="2026-02-06",
+                NoiDung="Tự kiểm điểm quá trình học tập, rèn luyện trong thời gian dự bị.",
+            )
             run(
                 "3.2",
                 chiuy,

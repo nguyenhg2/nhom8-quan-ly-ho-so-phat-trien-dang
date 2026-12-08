@@ -33,6 +33,20 @@ sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_PhatTrienDang_Nhom8 -i db\load_t
 
 Tệp SQL này nâng tổng số lên **3.000 học viên, 400 đảng viên, 18.000 kết quả học tập rèn luyện** cho ba năm học. Nó từ chối chạy trên CSDL đã có hồ sơ bổ sung để tránh trộn dữ liệu; dùng CSDL demo riêng khi đo tải.
 
+### Dữ liệu minh họa theo cơ cấu Học viện
+
+Học viên có họ tên đầy đủ, ngày sinh, lớp, đơn vị quản lý, khóa học, email `example.test` và điểm/xếp loại tương ứng. Mã học viên giả lập gồm 9 chữ số: trong bộ demo, K58 dùng mã bắt đầu `2022`, K59 là `2023`, K60 là `2024`, K61 là `2025`. Hai số cuối đại đội là khóa như quy tắc người dùng cung cấp:
+
+| Đơn vị | Đại đội trong bộ demo (K58–K61) | Lớp minh họa |
+|---|---|---|
+| Tiểu đoàn 1 | 158, 159, 160, 161 | CNTT3 |
+| Tiểu đoàn 2 | 258, 259, 260, 261 | Đạn 1 |
+| Tiểu đoàn 3 | 358, 359, 360, 361 | Thông tin |
+| Tiểu đoàn 4 | 458, 459, 460, 461 | Xe máy công binh |
+| Hệ 3 | Không đánh số đại đội theo khóa | DKNN |
+
+Ví dụ `258` do người dùng đưa ra tương ứng Tiểu đoàn 2, K58 và đã có trong dữ liệu mẫu. Nguồn công khai xác nhận cách gọi một số đơn vị ở các thời điểm khác nhau: [Đại đội 159, Tiểu đoàn 1](https://inict.mta.edu.vn/news/6fb234ab-a9c0-440e-85ba-d4e4d0a0219b), [Đại đội 353, Tiểu đoàn 3](https://www.qdnd.vn/giao-duc-khoa-hoc/nha-truong-quan-doi/xung-dang-voi-danh-xung-nguoi-thay-thu-hai-711876), [Đại đội 454, Tiểu đoàn 4](https://www.qdnd.vn/giao-duc-khoa-hoc/nha-truong-quan-doi/day-manh-phong-trao-nghien-cuu-khoa-hoc-tai-hoc-vien-ky-thuat-quan-su-703472) và [Hệ 3 quản lý học viên dự khóa đi nước ngoài](https://www.qdnd.vn/giao-duc-khoa-hoc/nha-truong-quan-doi/nang-cao-cong-tac-quan-ly-ren-luyen-hoc-vien-du-khoa-805971). Các mã đại đội K58–K61 chưa được nguồn công khai xác nhận riêng được suy ra từ quy tắc trên để trình diễn; bảng không khẳng định biên chế lớp hiện hành. Tên người, ngày sinh, mã học viên và email đều giả lập. Nếu đã có CSDL demo cũ, cài bản SQL mới bằng tên CSDL khác để giữ nguyên dữ liệu cũ.
+
 Để thêm bốn hồ sơ giả lập ở các giai đoạn nguồn, thẩm tra, dự bị và chính thức, chạy một lần sau khi ứng dụng khởi tạo CSDL:
 
 ```powershell
@@ -57,10 +71,10 @@ Sau khi chạy `scripts.seed_demo_cases`, mở `http://127.0.0.1:8000` và tìm 
 
 | Mã giả lập | Giai đoạn để trình bày |
 |---|---|
-| `HVDEMO01` | Danh sách nguồn đã được chi ủy thông qua |
-| `HVDEMO02` | Đơn, lý lịch và phiếu thẩm tra xác minh |
-| `HVDEMO03` | Quyết định kết nạp, lễ kết nạp và dự bị |
-| `HVDEMO04` | Bản tự kiểm điểm, nghị quyết và quyết định chính thức |
+| `202301221` | Danh sách nguồn đã được chi ủy thông qua |
+| `202301222` | Đơn, lý lịch và phiếu thẩm tra xác minh |
+| `202301223` | Quyết định kết nạp, lễ kết nạp và dự bị |
+| `202301224` | Bản tự kiểm điểm, nghị quyết và quyết định chính thức |
 
 Đăng nhập `canbo1` để xem tiêu chí nguồn, điểm và danh sách; `chiuy1` để xem hồ sơ chi bộ; `tochuc1` để xem thẩm tra, quyết định và tạo báo cáo 3.7; `admin` để xem phân quyền, nhật ký và sao lưu. Mỗi văn bản trong chi tiết hồ sơ có liên kết **In văn bản**; số liệu nhạy cảm chỉ hiện theo quyền. Trình bày MVC theo bảng đối chiếu ở mục **Cấu trúc** bên dưới, rồi chạy `.\.venv\Scripts\python.exe -m pytest -q` sau khi cài `requirements-dev.txt` để minh họa các ca nghiệp vụ và phân quyền.
 

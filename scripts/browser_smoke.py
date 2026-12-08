@@ -40,9 +40,9 @@ def run():
         page.locator(".nav-link[data-page=students]").click()
         page.get_by_role("heading", name="Danh mục học viên").wait_for()
         with page.expect_response(
-            lambda response: "/api/students?q=HV000001" in response.url
+            lambda response: "/api/students?q=202301201" in response.url
         ):
-            page.locator("#student-search").fill("HV000001")
+            page.locator("#student-search").fill("202301201")
         page.wait_for_function(
             "document.querySelectorAll('#students-table tbody tr').length === 1"
         )
@@ -58,15 +58,15 @@ def run():
         page.get_by_role("button", name="Nhập dữ liệu").click()
         page.locator("#modal-form").wait_for(state="detached")
         assert "Đã lưu 0 học viên; lỗi ở dòng 1" in page.locator("#toast").inner_text()
-        page.locator('[data-action="edit-student:HV000001"]').click()
+        page.locator('[data-action="edit-student:202301201"]').click()
         assert page.locator("#modal-form [name=HoTen]").input_value()
         page.get_by_role("button", name="Hủy").click()
         page.locator(".nav-link[data-page=cases]").click()
         page.get_by_role("heading", name="Hồ sơ học viên").wait_for()
         with page.expect_response(
-            lambda response: "/api/cases?q=HV000001" in response.url
+            lambda response: "/api/cases?q=202301201" in response.url
         ):
-            page.locator("#case-search").fill("HV000001")
+            page.locator("#case-search").fill("202301201")
         page.wait_for_function(
             "document.querySelectorAll('#case-table tbody tr').length === 1"
         )
@@ -74,9 +74,9 @@ def run():
         page.get_by_role("button", name="Xem hồ sơ").click()
         page.get_by_role("heading", name="Chi tiết hồ sơ").wait_for()
         assert page.get_by_role("button", name="In hồ sơ").is_visible()
-        assert "HV000001" in page.locator("#content").inner_text()
+        assert "202301201" in page.locator("#content").inner_text()
         page.locator('[data-action^="edit-result:"]').first.click()
-        assert page.locator("#modal-form [name=MaHV]").input_value() == "HV000001"
+        assert page.locator("#modal-form [name=MaHV]").input_value() == "202301201"
         assert page.locator("#modal-form [name=DiemTB]").input_value()
         page.get_by_role("button", name="Hủy").click()
         page.locator(".nav-link[data-page=workflow]").click()
@@ -151,7 +151,7 @@ def run():
         row.locator('[data-action^="delete-criteria:"]').click()
         organizer.locator(".nav-link[data-page=cases]").click()
         organizer.get_by_role("heading", name="Hồ sơ học viên").wait_for()
-        organizer.locator("#case-search").fill("HV000001")
+        organizer.locator("#case-search").fill("202301201")
         organizer.wait_for_function(
             "document.querySelectorAll('#case-table tbody tr').length === 1"
         )
@@ -161,12 +161,12 @@ def run():
         assert organizer.locator("#modal-form [name=LyDo]").is_visible()
         organizer.get_by_role("button", name="Hủy").click()
         organizer.locator(".nav-link[data-page=cases]").click()
-        organizer.locator("#case-search").fill("HVDEMO04")
+        organizer.locator("#case-search").fill("202301224")
         organizer.wait_for_function(
             "document.querySelectorAll('#case-table tbody tr').length === 1"
         )
-        if organizer.locator('[data-case="HVDEMO04"]').count():
-            organizer.locator('button[data-case="HVDEMO04"]').click()
+        if organizer.locator('[data-case="202301224"]').count():
+            organizer.locator('button[data-case="202301224"]').click()
             organizer.get_by_role("heading", name="Chi tiết hồ sơ").wait_for()
             assert organizer.locator('a[href*="/documents/QUYETDINH/"]').count() == 2
             organizer.screenshot(path=str(output / "demo-case.png"), full_page=True)

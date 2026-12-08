@@ -35,7 +35,7 @@ def submitted_codes(records: list) -> list[str]:
 
 @router.get("/api/students")
 def students(q: str = "", user: dict = Depends(session)):
-    query = "SELECT TOP 200 MaHV,HoTen,DonVi,Lop,KhoaHoc,TrangThai FROM HOCVIEN WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
+    query = "SELECT TOP 200 MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,TrangThai FROM HOCVIEN WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
     params: list = [f"%{q[:60]}%", f"%{q[:60]}%"]
     if user["MaNhom"] in ("canbo", "chiuy"):
         query += " AND DonVi=?"
