@@ -420,7 +420,7 @@ async function renderPlansCore() {
         state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
           ? `<button class="button small" data-action="approve-plan:${x.Id}">Duyệt</button>`
           : state.user.MaNhom === "tochuc" && x.TrangThaiDuyet !== 3
-            ? `<button class="button small" data-action="milestone:${x.Id}">Thêm mốc</button>`
+            ? `<button class="button small" data-action="milestone:${x.Id}">Thêm mốc</button><button class="button small" data-action="edit-plan:${x.Id}">Sửa</button><button class="button small" data-action="delete-plan:${x.Id}">Xóa</button>`
             : "",
       ]),
     )}</div><div><div class="table-head"><h2>Tiêu chí xét nguồn</h2></div>${table(
@@ -442,7 +442,9 @@ async function renderPlansCore() {
         pill(statusName[x.TrangThaiDuyet] || "Chờ xét"),
         state.user.MaNhom === "chiuy" && x.TrangThaiDuyet !== 3
           ? `<button class="button small" data-action="approve-criteria:${x.Id}">Duyệt</button>`
-          : "",
+          : state.user.MaNhom === "tochuc" && x.TrangThaiDuyet !== 3
+            ? `<button class="button small" data-action="edit-criteria:${x.Id}">Sửa</button><button class="button small" data-action="delete-criteria:${x.Id}">Xóa</button>`
+            : "",
       ]),
     )}</div></div>`;
 }

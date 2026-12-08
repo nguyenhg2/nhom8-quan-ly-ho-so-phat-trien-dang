@@ -70,6 +70,20 @@ def criteria(user: dict = Depends(session)):
 @router.post("/api/criteria")
 def add_criteria(data: dict, user: dict = Depends(csrf)):
     role(user, "tochuc")
+    fields = checked_criteria(data)
+    with transaction() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "INSERT TIEUCHIXET(TenDot,NamHoc,DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu,BieuThuc,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?,?)",
+            *fields,
+            user["TenDangNhap"],
+        )
+        identity = cursor.fetchone()[0]
+        audit(cursor, user, "CREATE", "TIEUCHIXET", str(identity))
+    return {"ok": True, "id": identity}
+
+
+def checked_criteria(data: dict) -> tuple:
     try:
         score = float(data.get("DiemToiThieu"))
         command_score = float(data.get("DiemChiHuyToiThieu", 0) or 0)
@@ -84,22 +98,44 @@ def add_criteria(data: dict, user: dict = Depends(csrf)):
         not in ("Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc")
     ):
         fail("Cần đủ tên đợt, năm học và mức rèn luyện")
+    expression = f"DiemTB >= {score:g} AND DiemNLCH >= {command_score:g} AND XepLoaiRL >= {data['XepLoaiRLToiThieu']} AND khong_ky_luat"
+    return (
+        data["TenDot"],
+        data["NamHoc"],
+        score,
+        command_score,
+        data["XepLoaiRLToiThieu"],
+        expression,
+    )
+
+
+@router.patch("/api/criteria/{identity}")
+def edit_criteria(identity: int, data: dict, user: dict = Depends(csrf)):
+    role(user, "tochuc")
+    fields = checked_criteria(data)
     with transaction() as connection:
         cursor = connection.cursor()
-        expression = f"DiemTB >= {score:g} AND DiemNLCH >= {command_score:g} AND XepLoaiRL >= {data['XepLoaiRLToiThieu']} AND khong_ky_luat"
         cursor.execute(
-            "INSERT TIEUCHIXET(TenDot,NamHoc,DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu,BieuThuc,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?,?)",
-            data["TenDot"],
-            data["NamHoc"],
-            score,
-            command_score,
-            data["XepLoaiRLToiThieu"],
-            expression,
-            user["TenDangNhap"],
+            "UPDATE TIEUCHIXET SET TenDot=?,NamHoc=?,DiemToiThieu=?,DiemChiHuyToiThieu=?,XepLoaiRLToiThieu=?,BieuThuc=? WHERE Id=? AND TrangThaiDuyet<>3",
+            *fields,
+            identity,
         )
-        identity = cursor.fetchone()[0]
-        audit(cursor, user, "CREATE", "TIEUCHIXET", str(identity))
-    return {"ok": True, "id": identity}
+        if cursor.rowcount != 1:
+            fail("Chỉ được sửa tiêu chí chưa duyệt", 409)
+        audit(cursor, user, "UPDATE", "TIEUCHIXET", str(identity))
+    return {"ok": True}
+
+
+@router.delete("/api/criteria/{identity}")
+def delete_criteria(identity: int, user: dict = Depends(csrf)):
+    role(user, "tochuc")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        cursor.execute("DELETE TIEUCHIXET WHERE Id=? AND TrangThaiDuyet<>3", identity)
+        if cursor.rowcount != 1:
+            fail("Chỉ được xóa tiêu chí chưa duyệt", 409)
+        audit(cursor, user, "DELETE", "TIEUCHIXET", str(identity))
+    return {"ok": True}
 
 
 @router.patch("/api/criteria/{identity}/approve")
@@ -133,6 +169,20 @@ def plans(user: dict = Depends(session)):
 @router.post("/api/plans")
 def add_plan(data: dict, user: dict = Depends(csrf)):
     role(user, "tochuc")
+    fields = checked_plan(data)
+    with transaction() as connection:
+        cursor = connection.cursor()
+        cursor.execute(
+            "INSERT KEHOACHPTD(TenKeHoach,NamHoc,DonVi,ChiTieuNguon,ChiTieuKetNap,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
+            *fields,
+            user["TenDangNhap"],
+        )
+        identity = cursor.fetchone()[0]
+        audit(cursor, user, "CREATE", "KEHOACHPTD", str(identity))
+    return {"ok": True, "id": identity}
+
+
+def checked_plan(data: dict) -> tuple:
     try:
         target_source = int(data.get("ChiTieuNguon"))
         target_join = int(data.get("ChiTieuKetNap"))
@@ -142,20 +192,56 @@ def add_plan(data: dict, user: dict = Depends(csrf)):
         data.get(key) for key in ("TenKeHoach", "NamHoc", "DonVi")
     ):
         fail("Kế hoạch thiếu thông tin hoặc chỉ tiêu âm")
+    return data["TenKeHoach"], data["NamHoc"], data["DonVi"], target_source, target_join
+
+
+@router.patch("/api/plans/{identity}")
+def edit_plan(identity: int, data: dict, user: dict = Depends(csrf)):
+    role(user, "tochuc")
+    fields = checked_plan(data)
     with transaction() as connection:
         cursor = connection.cursor()
-        cursor.execute(
-            "INSERT KEHOACHPTD(TenKeHoach,NamHoc,DonVi,ChiTieuNguon,ChiTieuKetNap,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
-            data["TenKeHoach"],
-            data["NamHoc"],
-            data["DonVi"],
-            target_source,
-            target_join,
-            user["TenDangNhap"],
+        current = one_row(
+            cursor.execute(
+                "SELECT DonVi,TrangThaiDuyet FROM KEHOACHPTD WITH (UPDLOCK) WHERE Id=?",
+                identity,
+            )
         )
-        identity = cursor.fetchone()[0]
-        audit(cursor, user, "CREATE", "KEHOACHPTD", str(identity))
-    return {"ok": True, "id": identity}
+        if not current or current["TrangThaiDuyet"] == 3:
+            fail("Chỉ được sửa kế hoạch chưa duyệt", 409)
+        if (
+            current["DonVi"] != fields[2]
+            and cursor.execute(
+                "SELECT 1 FROM CT_KEHOACHPTD WHERE KeHoachId=?", identity
+            ).fetchone()
+        ):
+            fail("Không thể đổi đơn vị khi kế hoạch đã có mốc", 409)
+        cursor.execute(
+            "UPDATE KEHOACHPTD SET TenKeHoach=?,NamHoc=?,DonVi=?,ChiTieuNguon=?,ChiTieuKetNap=? WHERE Id=? AND TrangThaiDuyet<>3",
+            *fields,
+            identity,
+        )
+        audit(cursor, user, "UPDATE", "KEHOACHPTD", str(identity))
+    return {"ok": True}
+
+
+@router.delete("/api/plans/{identity}")
+def delete_plan(identity: int, user: dict = Depends(csrf)):
+    role(user, "tochuc")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        current = one_row(
+            cursor.execute(
+                "SELECT TrangThaiDuyet FROM KEHOACHPTD WITH (UPDLOCK) WHERE Id=?",
+                identity,
+            )
+        )
+        if not current or current["TrangThaiDuyet"] == 3:
+            fail("Chỉ được xóa kế hoạch chưa duyệt", 409)
+        cursor.execute("DELETE CT_KEHOACHPTD WHERE KeHoachId=?", identity)
+        cursor.execute("DELETE KEHOACHPTD WHERE Id=? AND TrangThaiDuyet<>3", identity)
+        audit(cursor, user, "DELETE", "KEHOACHPTD", str(identity))
+    return {"ok": True}
 
 
 @router.patch("/api/plans/{identity}/approve")

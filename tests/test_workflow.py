@@ -1744,6 +1744,77 @@ def test_report_target_matches_period(clients):
     assert stats["chi_tieu_ket_nap"] == 1
 
 
+def test_edit_and_delete_pending_plans_and_criteria(clients):
+    canbo, chiuy, tochuc = (clients[key] for key in ("canbo", "chiuy", "tochuc"))
+    criterion = {
+        "TenDot": "Đợt nháp",
+        "NamHoc": "2022-2023",
+        "DiemToiThieu": 7,
+        "DiemChiHuyToiThieu": 6,
+        "XepLoaiRLToiThieu": "Khá",
+    }
+    criterion_id = ok(post(tochuc, "/api/criteria", criterion))["id"]
+    assert patch(canbo, f"/api/criteria/{criterion_id}", criterion).status_code == 403
+    ok(patch(tochuc, f"/api/criteria/{criterion_id}", {**criterion, "DiemToiThieu": 8}))
+    assert (
+        next(x for x in ok(tochuc.get("/api/criteria")) if x["Id"] == criterion_id)[
+            "DiemToiThieu"
+        ]
+        == 8
+    )
+    ok(delete(tochuc, f"/api/criteria/{criterion_id}"))
+    assert patch(tochuc, f"/api/criteria/{criterion_id}", criterion).status_code == 409
+    approved_criterion = ok(post(tochuc, "/api/criteria", criterion))["id"]
+    ok(patch(chiuy, f"/api/criteria/{approved_criterion}/approve"))
+    assert (
+        patch(tochuc, f"/api/criteria/{approved_criterion}", criterion).status_code
+        == 409
+    )
+    assert delete(tochuc, f"/api/criteria/{approved_criterion}").status_code == 409
+
+    plan = {
+        "TenKeHoach": "Kế hoạch nháp",
+        "NamHoc": "2022-2023",
+        "DonVi": "Đại đội 1",
+        "ChiTieuNguon": 2,
+        "ChiTieuKetNap": 1,
+    }
+    plan_id = ok(post(tochuc, "/api/plans", plan))["id"]
+    ok(
+        post(
+            tochuc,
+            f"/api/plans/{plan_id}/milestones",
+            {"MaHV": "HV000001", "CongDoan": "Thẩm tra", "MocKeHoach": "2023-01-01"},
+        )
+    )
+    assert (
+        patch(
+            tochuc, f"/api/plans/{plan_id}", {**plan, "DonVi": "Đại đội 2"}
+        ).status_code
+        == 409
+    )
+    assert patch(canbo, f"/api/plans/{plan_id}", plan).status_code == 403
+    ok(patch(tochuc, f"/api/plans/{plan_id}", {**plan, "ChiTieuNguon": 3}))
+    assert (
+        next(x for x in ok(tochuc.get("/api/plans")) if x["Id"] == plan_id)[
+            "ChiTieuNguon"
+        ]
+        == 3
+    )
+    ok(delete(tochuc, f"/api/plans/{plan_id}"))
+    with connect() as connection:
+        assert (
+            connection.cursor()
+            .execute("SELECT COUNT(*) FROM CT_KEHOACHPTD WHERE KeHoachId=?", plan_id)
+            .fetchval()
+            == 0
+        )
+    approved_plan = ok(post(tochuc, "/api/plans", plan))["id"]
+    ok(patch(chiuy, f"/api/plans/{approved_plan}/approve"))
+    assert patch(tochuc, f"/api/plans/{approved_plan}", plan).status_code == 409
+    assert delete(tochuc, f"/api/plans/{approved_plan}").status_code == 409
+
+
 def test_demo_cases_cover_stages(clients):
     from app.repositories.demo_cases import seed_demo_cases
 

@@ -380,6 +380,26 @@ function currentSchoolYear() {
   const firstYear = now.getFullYear() - (now.getMonth() < 8 ? 1 : 0);
   return `${firstYear}-${firstYear + 1}`;
 }
+
+function planFields(item = {}) {
+  return [
+    { name: "TenKeHoach", label: "Tên kế hoạch", value: item.TenKeHoach },
+    { name: "NamHoc", label: "Năm học", value: item.NamHoc || currentSchoolYear() },
+    { name: "DonVi", label: "Đơn vị", value: item.DonVi },
+    { name: "ChiTieuNguon", label: "Chỉ tiêu nguồn", type: "number", value: item.ChiTieuNguon },
+    { name: "ChiTieuKetNap", label: "Chỉ tiêu kết nạp", type: "number", value: item.ChiTieuKetNap },
+  ];
+}
+
+function criteriaFields(item = {}) {
+  return [
+    { name: "TenDot", label: "Tên đợt", value: item.TenDot },
+    { name: "NamHoc", label: "Năm học", value: item.NamHoc || currentSchoolYear() },
+    { name: "DiemToiThieu", label: "Điểm tối thiểu", type: "number", value: item.DiemToiThieu },
+    { name: "DiemChiHuyToiThieu", label: "Điểm năng lực chỉ huy tối thiểu", type: "number", value: item.DiemChiHuyToiThieu ?? 0 },
+    { name: "XepLoaiRLToiThieu", label: "Rèn luyện tối thiểu", type: "select", options: ["Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc"], value: item.XepLoaiRLToiThieu },
+  ];
+}
 function renderField(item) {
   const name = esc(item.name),
     label = esc(item.label),
@@ -571,39 +591,26 @@ async function handleAction(action) {
     return;
   }
   if (name === "new-plan")
-    return simpleForm(
-      "Lập kế hoạch",
-      [
-        { name: "TenKeHoach", label: "Tên kế hoạch" },
-        { name: "NamHoc", label: "Năm học", value: currentSchoolYear() },
-        { name: "DonVi", label: "Đơn vị" },
-        { name: "ChiTieuNguon", label: "Chỉ tiêu nguồn", type: "number" },
-        { name: "ChiTieuKetNap", label: "Chỉ tiêu kết nạp", type: "number" },
-      ],
-      "/api/plans",
-    );
+    return simpleForm("Lập kế hoạch", planFields(), "/api/plans");
   if (name === "new-criteria")
+    return simpleForm("Thêm tiêu chí", criteriaFields(), "/api/criteria");
+  if (name === "edit-plan" || name === "edit-criteria") {
+    const plan = name === "edit-plan";
+    const item = (state.cache[plan ? "plans" : "criteria"] || []).find((x) => String(x.Id) === arg);
+    if (!item) throw new Error("Không tìm thấy bản ghi");
     return simpleForm(
-      "Thêm tiêu chí",
-      [
-        { name: "TenDot", label: "Tên đợt" },
-        { name: "NamHoc", label: "Năm học", value: currentSchoolYear() },
-        { name: "DiemToiThieu", label: "Điểm tối thiểu", type: "number" },
-        {
-          name: "DiemChiHuyToiThieu",
-          label: "Điểm năng lực chỉ huy tối thiểu",
-          type: "number",
-          value: 0,
-        },
-        {
-          name: "XepLoaiRLToiThieu",
-          label: "Rèn luyện tối thiểu",
-          type: "select",
-          options: ["Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc"],
-        },
-      ],
-      "/api/criteria",
+      plan ? "Sửa kế hoạch" : "Sửa tiêu chí",
+      plan ? planFields(item) : criteriaFields(item),
+      `/api/${plan ? "plans" : "criteria"}/${arg}`,
+      "PATCH",
     );
+  }
+  if (name === "delete-plan" || name === "delete-criteria") {
+    if (!confirm("Xóa bản ghi chưa duyệt này?")) return;
+    await api(`/api/${name === "delete-plan" ? "plans" : "criteria"}/${arg}`, { method: "DELETE" });
+    notify("Đã xóa bản ghi");
+    return renderPage();
+  }
   if (name === "approve-plan" || name === "approve-criteria") {
     if (!confirm("Xác nhận duyệt bản ghi này?")) return;
     await api(
