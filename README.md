@@ -51,6 +51,19 @@ Lệnh có thể chạy lại mà không nhân đôi dữ liệu; chỉ nhận C
 
 Mật khẩu mẫu chung: `Demo@12345`. Đổi ngay sau khi đăng nhập. Các tài khoản này chỉ phục vụ trình diễn.
 
+### Kịch bản trình bày nhanh
+
+Sau khi chạy `scripts.seed_demo_cases`, mở `http://127.0.0.1:8000` và tìm theo mã trong trang **Hồ sơ học viên**:
+
+| Mã giả lập | Giai đoạn để trình bày |
+|---|---|
+| `HVDEMO01` | Danh sách nguồn đã được chi ủy thông qua |
+| `HVDEMO02` | Đơn, lý lịch và phiếu thẩm tra xác minh |
+| `HVDEMO03` | Quyết định kết nạp, lễ kết nạp và dự bị |
+| `HVDEMO04` | Bản tự kiểm điểm, nghị quyết và quyết định chính thức |
+
+Đăng nhập `canbo1` để xem tiêu chí nguồn, điểm và danh sách; `chiuy1` để xem hồ sơ chi bộ; `tochuc1` để xem thẩm tra, quyết định và tạo báo cáo 3.7; `admin` để xem phân quyền, nhật ký và sao lưu. Mỗi văn bản trong chi tiết hồ sơ có liên kết **In văn bản**; số liệu nhạy cảm chỉ hiện theo quyền. Trình bày MVC theo bảng đối chiếu ở mục **Cấu trúc** bên dưới, rồi chạy `.\.venv\Scripts\python.exe -m pytest -q` sau khi cài `requirements-dev.txt` để minh họa các ca nghiệp vụ và phân quyền.
+
 ## Phạm vi đã triển khai
 
 - Toàn bộ 23 chức năng đánh số 1.1–3.7 của báo cáo, theo ba giai đoạn: nguồn và hồ sơ đầu vào; thẩm tra và kết nạp; dự bị, chính thức và báo cáo. Form được tạo theo quyền của từng vai trò. Một số bước yêu cầu tải PDF, PNG hoặc JPEG trước khi lưu. Lý lịch lưu được dân tộc, hoàn cảnh kinh tế và từng thân nhân; phiếu xác minh lưu được nhiều nội dung chi tiết.
