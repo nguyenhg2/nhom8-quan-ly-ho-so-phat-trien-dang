@@ -664,24 +664,135 @@ select {
   color: #8694a5;
   line-height: 1.5;
 }
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
+body.has-dialog {
+  overflow: hidden;
+}
+[hidden] {
+  display: none !important;
+}
+.modal::backdrop {
   background: #101d2cc4;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 22px;
+}
+.modal:not([open]) {
+  display: none;
 }
 .modal {
-  width: min(100%, 690px);
-  max-height: min(90vh, 900px);
+  width: min(calc(100vw - 32px), 690px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  color: inherit;
   display: flex;
   flex-direction: column;
   background: #fff;
   border-radius: 17px;
   box-shadow: 0 30px 90px #0004;
   overflow: hidden;
+}
+.modal-wide {
+  width: min(calc(100vw - 32px), 1120px);
+}
+.modal form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.modal-head,
+.modal-foot {
+  flex-shrink: 0;
+}
+.modal-head .icon-button {
+  flex-shrink: 0;
+}
+.modal-body {
+  min-height: 0;
+}
+.modal-wide .data-table td {
+  white-space: normal;
+}
+.modal-body > .button,
+[role="tabpanel"] > .button {
+  margin-bottom: 12px;
+}
+.detail-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin: 0 0 24px;
+}
+.detail-list div {
+  min-width: 0;
+}
+.detail-list dt {
+  font-size: 0.8rem;
+  color: #76869a;
+}
+.detail-list dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid #dce4ec;
+  margin-bottom: 20px;
+}
+.tabs button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: #53677f;
+  padding: 12px 16px;
+}
+.tabs button[aria-selected="true"] {
+  color: #a94730;
+  border-bottom-color: #a94730;
+  font-weight: 700;
+}
+.filter-bar .button[aria-pressed="true"] {
+  background: #e4edf8;
+  border-color: #668bb4;
+  color: #234b78;
+}
+[role="tabpanel"] > .table-card {
+  margin-bottom: 20px;
+}
+.data-table td .button + .button {
+  margin-left: 6px;
+}
+.student-picker {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #dce4ec;
+  border-radius: 10px;
+  max-height: 240px;
+  overflow: auto;
+}
+.student-picker label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  font-size: 0.88rem;
+}
+.student-picker input {
+  width: auto;
+  min-width: auto;
+}
+.current-value {
+  display: block;
+  margin-top: 8px;
+  color: #53677f;
+  font-size: 0.85rem;
+}
+.form-context {
+  padding: 0 25px;
+  margin: 14px 0 0;
+  font-size: 0.85rem;
 }
 .modal-head {
   display: flex;
@@ -808,6 +919,13 @@ select {
   }
 }
 @media (max-width: 520px) {
+  .detail-list {
+    grid-template-columns: 1fr;
+  }
+  .tabs button {
+    padding: 10px;
+    font-size: 0.85rem;
+  }
   .page-heading {
     display: block;
   }

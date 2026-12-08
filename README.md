@@ -11,6 +11,8 @@ FastAPI, SQL Server 2022, JavaScript thuần. Phạm vi thống nhất gồm **6
 | Nhật ký | Chọn tài khoản → phiên → thao tác, kiểm tra chuỗi băm, lịch sử đăng nhập |
 | Quyền riêng tư | Giới hạn theo đơn vị/cá nhân, mã hóa kỷ luật, yêu cầu điều chỉnh có người khác duyệt |
 
+Màn hình nguồn chia thành các tab Rà soát, Danh sách, Bồi dưỡng, Tiêu chí & chỉ tiêu. Kết quả học tập, đánh giá nguồn, thành viên danh sách, yêu cầu điều chỉnh và nhật ký mở trong popup. Có thể đóng bằng nút Đóng hoặc Escape; khi xem nhật ký một phiên, nút Quay lại trở về danh sách phiên. Form điều chỉnh chọn học viên/nội dung bằng tên, tự điền mã bản ghi. Form nhập CSV có nút tải tệp mẫu.
+
 Giữ 4 bước báo cáo 1.1–1.4. Các luồng thẩm tra, kết nạp, dự bị, danh mục đảng viên, đồng bộ ngoại tuyến và sao lưu qua ứng dụng đã được bỏ khỏi phạm vi.
 
 ## Chạy trên máy mới
@@ -52,7 +54,7 @@ Mật khẩu chung: `Demo@12345`.
 Demo nhanh:
 
 1. `canbo1` → **Nguồn phát triển Đảng**, năm `2026-2027`: chỉ tiêu 4, trong nguồn 1, còn thiếu 3; mã `202301210` có điểm giảm hơn 0,5.
-2. Chọn **Đạt, chưa vào nguồn**, đánh dấu học viên → **Đề xuất đã chọn** → nhập tên đợt và lưu.
+2. Chọn **Đạt, chưa vào nguồn**, đánh dấu học viên → **Lập danh sách đã chọn** → nhập tên đợt và lưu.
 3. `chiuy1` → **Xét duyệt** danh sách: thông qua hoặc yêu cầu điều chỉnh kèm lý do. Bản thông qua bị khóa.
 4. `canbo1` ghi nhận bồi dưỡng, xem báo cáo và xuất CSV.
 5. `admin` xem nhật ký theo tài khoản/phiên; `hocvien1` gửi yêu cầu sửa lớp, `chiuy1` xét duyệt.

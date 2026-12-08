@@ -39,31 +39,76 @@ function parseCsv(
       ),
     );
 }
+function openDialog(title, content, { wide = false, onClose } = {}) {
+  const opener = document.activeElement;
+  const dialog = document.createElement("dialog");
+  dialog.className = "modal" + (wide ? " modal-wide" : "");
+  dialog.setAttribute("aria-label", title);
+  dialog.innerHTML = `<div class="modal-head"><h2>${esc(title)}</h2><button class="icon-button" type="button" data-close aria-label="Đóng hộp thoại">✕</button></div>${content}`;
+  $("#modal-root").append(dialog);
+  dialog.addEventListener(
+    "close",
+    () => {
+      dialog.remove();
+      document.body.classList.toggle(
+        "has-dialog",
+        !!document.querySelector("dialog[open]"),
+      );
+      onClose?.();
+      if (!opener?.isConnected) {
+        const replacement = [
+          ...document.querySelectorAll("[data-action]"),
+        ].find((x) => x.dataset.action === opener?.dataset.action);
+        (replacement || $("#content"))?.focus({ preventScroll: true });
+      }
+    },
+    { once: true },
+  );
+  document.body.classList.add("has-dialog");
+  dialog.showModal();
+  return dialog;
+}
+function details(title, body, { back = false, onClose } = {}) {
+  return openDialog(
+    title,
+    `<div class="modal-body">${body}</div><div class="modal-foot"><button class="button" type="button" data-close>${back ? "Quay lại" : "Đóng"}</button></div>`,
+    { wide: true, onClose },
+  );
+}
 function modal(title, subtitle, fields, submit, onSubmit) {
-  const root = $("#modal-root");
-  root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-head"><div><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div><button class="icon-button" type="button" data-close aria-label="Đóng">✕</button></div><form id="modal-form"><div class="modal-body"><div class="form-grid">${fields.map(renderField).join("")}</div><div class="form-error inline" id="modal-error" role="alert"></div></div><div class="modal-foot"><button class="button" type="button" data-close>Hủy</button><button class="button primary" type="submit">${esc(submit)}</button></div></form></div></div>`;
-  $("#modal-form").onsubmit = async (event) => {
+  const dialog = openDialog(
+    title,
+    `<form id="modal-form">${subtitle ? `<p class="form-context">${esc(subtitle)}</p>` : ""}<div class="modal-body"><div class="form-grid">${fields.map(renderField).join("")}</div><div class="form-error inline" id="modal-error" role="alert"></div></div><div class="modal-foot"><button class="button" type="button" data-close>Hủy</button><button class="button primary" type="submit">${esc(submit)}</button></div></form>`,
+  );
+  dialog.querySelector("form").onsubmit = async (event) => {
     event.preventDefault();
     const form = event.currentTarget;
     const save = form.querySelector("button[type=submit]");
     save.disabled = true;
-    $("#modal-error").textContent = "";
+    dialog.querySelector("#modal-error").textContent = "";
     try {
       const values = {};
       for (const [key, val] of new FormData(form).entries())
         if (!(val instanceof File) || val.name) values[key] = val;
+      for (const item of fields.filter((x) => x.type === "checklist")) {
+        values[item.name] = new FormData(form).getAll(item.name).join(",");
+        if (item.required !== false && !values[item.name])
+          throw Error("Chọn ít nhất một học viên");
+      }
       const result = await onSubmit(values);
-      root.innerHTML = "";
-      notify(result?.message || "Saved", !!result?.warning);
       await renderPage();
+      await refreshDetails();
+      dialog.close();
+      notify(result?.message || "Đã lưu", !!result?.warning);
     } catch (error) {
-      const message = $("#modal-error");
-      if (message) message.textContent = error.message;
+      const message = dialog.querySelector("#modal-error");
+      if (dialog.open && message) message.textContent = error.message;
       else notify(error.message, true);
       save.disabled = false;
     }
   };
-  root.querySelector("[name]:not([type=hidden])")?.focus();
+  dialog.querySelector("[name]:not([type=hidden])")?.focus();
+  return dialog;
 }
 function localToday() {
   const now = new Date();
@@ -80,6 +125,12 @@ function renderField(item) {
     required = item.required !== false ? "required" : "",
     val = item.value != null ? esc(item.value) : "";
   let input = "";
+  if (item.type === "hidden")
+    return `<input type="hidden" name="${name}" value="${val}">`;
+  if (item.type === "checklist") {
+    const checked = String(item.value || "").split(",");
+    return `<fieldset class="field full student-picker"><legend>${label}</legend>${(item.options || []).map((x) => `<label><input type="checkbox" name="${name}" value="${esc(x.value)}" ${checked.includes(x.value) ? "checked" : ""}>${esc(x.label)}</label>`).join("")}</fieldset>`;
+  }
   if (item.type === "select")
     input = `<select name="${name}" ${required}><option value="">Chọn…</option>${(
       item.options || []
@@ -87,7 +138,7 @@ function renderField(item) {
       .map((x) => {
         const optionValue = typeof x === "object" ? x.value : x;
         const optionLabel = typeof x === "object" ? x.label : x;
-        return `<option value="${esc(optionValue)}" ${optionValue === item.value ? "selected" : ""}>${esc(optionLabel)}</option>`;
+        return `<option value="${esc(optionValue)}" ${String(optionValue) === String(item.value) ? "selected" : ""}>${esc(optionLabel)}</option>`;
       })
       .join("")}</select>`;
   else if (["textarea", "json"].includes(item.type))
@@ -126,8 +177,6 @@ function filterVisibleTable(input) {
     row.hidden = !text.includes(query);
     if (!row.hidden) count++;
   });
-  card.querySelector("[data-table-count]").textContent =
-    `${count}/${rows.length} dòng đang hiển thị`;
   card.querySelector("[data-table-empty]")?.remove();
   if (!count) {
     const columns = card.querySelectorAll("thead th").length;
@@ -162,16 +211,58 @@ async function openStep(code, extra = {}) {
     DonVi: state.user.PhamViDonVi,
     ...extra,
   };
-  form(
-    step.title,
-    step.fields.map((x) => ({ ...x, value: defaults[x.name] ?? "" })),
-    "/api/actions/" + code,
-  );
+  const students = ["1.1", "1.4"].includes(code)
+    ? await api("/api/students")
+    : [];
+  const fields = step.fields.map((x) => {
+    const item = { ...x, value: defaults[x.name] ?? "" };
+    if (x.name === "MaHV") {
+      item.type = "select";
+      item.options = students.map((x) => ({
+        value: x.MaHV,
+        label: `${x.HoTen} · ${x.MaHV}`,
+      }));
+    }
+    if (x.name === "DonVi" || x.name === "DsNguonId") item.type = "hidden";
+    if (x.name === "MaHVList")
+      Object.assign(item, {
+        label: "Học viên",
+        type: "checklist",
+        options: studentOptions(
+          state.cache.assessment.items.filter(
+            (x) => x.eligible && !x.TrongNguon,
+          ),
+        ),
+      });
+    return item;
+  });
+  modal(step.title, "", fields, "Lưu", async (values) => {
+    const result = await send("/api/actions/" + code, values);
+    if (code === "1.2") state.cache.sourceTab = "lists";
+    if (code === "1.4") state.cache.sourceTab = "training";
+    return result;
+  });
 }
 async function handleAction(action) {
   const [name, id, arg] = action.split(":");
   if (name === "print") return window.print();
   if (name === "filter") return fillCandidates(id);
+  if (name === "source-tab") return selectSourceTab(id);
+  if (name === "candidate-detail") return showCandidate(id);
+  if (name === "source-detail") return showSource(id);
+  if (name === "correction-detail") return showCorrection(id);
+  if (name === "active-criteria") {
+    const x = state.cache.assessment.criteria;
+    return details(
+      x.TenDot,
+      detailList([
+        ["Năm học", x.NamHoc],
+        ["Điểm học tập tối thiểu", x.DiemToiThieu],
+        ["Điểm chỉ huy tối thiểu", x.DiemChiHuyToiThieu],
+        ["Rèn luyện tối thiểu", x.XepLoaiRLToiThieu],
+      ]),
+    );
+  }
   if (name === "audit-user") return openAuditUser(id);
   if (name === "audit-session" || name === "audit-more")
     return openAuditSession(id, arg, action.split(":")[3]);
@@ -206,7 +297,8 @@ async function handleAction(action) {
         : {};
     await send(`/api/${id}/${arg}`, extra, "DELETE");
     notify("Đã xóa");
-    return renderPage();
+    await renderPage();
+    return refreshDetails();
   }
   if (name === "student") {
     const x = state.cache.students.find((x) => x.MaHV === id) || {};
@@ -229,14 +321,25 @@ async function handleAction(action) {
   }
   if (name === "source") {
     const x = state.cache.sources.find((x) => String(x.Id) === id);
+    const data = await api(
+      "/api/candidates?year=" + encodeURIComponent(x.NamHoc),
+    );
     return form(
       "Sửa danh sách nguồn",
       [
         field(
           "MaHVList",
-          "Mã học viên, cách nhau dấu phẩy",
-          "textarea",
+          "Học viên",
+          "checklist",
           x.MaHVList,
+          true,
+          studentOptions(
+            data.items.filter(
+              (item) =>
+                item.eligible ||
+                (x.MaHVList || "").split(",").includes(item.MaHV),
+            ),
+          ),
         ),
       ],
       "/api/source-lists/" + id,
@@ -245,9 +348,7 @@ async function handleAction(action) {
     );
   }
   if (name === "propose") {
-    const codes = [
-      ...document.querySelectorAll("[data-candidate]:checked"),
-    ].map((x) => x.value);
+    const codes = [...state.cache.selectedCandidates];
     if (!codes.length) throw Error("Chọn ít nhất một học viên đủ điều kiện");
     return openStep("1.2", { MaHVList: codes.join(",") });
   }
@@ -365,35 +466,12 @@ async function handleAction(action) {
         "/api/corrections/" + id,
         "PATCH",
       );
-    return form(
-      "Gửi yêu cầu điều chỉnh",
-      [
-        field("MaHV", "Mã học viên", "text", state.user.MaHV || ""),
-        field("BangDuLieu", "Bảng dữ liệu", "select", "HOCVIEN", true, [
-          "HOCVIEN",
-          "DSNGUON",
-        ]),
-        field("KhoaBanGhi", "Mã HV hoặc mã danh sách"),
-        field("TruongDuLieu", "Trường cần sửa", "select", "", true, [
-          "HoTen",
-          "Lop",
-          "KhoaHoc",
-          "NgaySinh",
-          "TenDot",
-          "YKien",
-        ]),
-        field("NoiDungDeNghi", "Giá trị mới", "textarea"),
-        field("LyDo", "Lý do", "textarea"),
-      ],
-      "/api/corrections",
-    );
+    return openCorrectionForm();
   }
-  if (name === "import")
-    return modal(
+  if (name === "import") {
+    const dialog = modal(
       "Nhập CSV",
-      id === "students"
-        ? "Cột: MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email"
-        : "Cột: MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy,KyLuatDen",
+      "",
       [{ ...field("csv", "Tệp CSV", "file"), accept: ".csv" }],
       "Nhập dữ liệu",
       async (values) => {
@@ -410,11 +488,33 @@ async function handleAction(action) {
         };
       },
     );
+    dialog
+      .querySelector(".modal-body")
+      .insertAdjacentHTML(
+        "afterbegin",
+        button("Tải mẫu CSV", `csv-template:${id}`),
+      );
+    return;
+  }
+  if (name === "csv-template") {
+    const sample =
+      id === "students"
+        ? "MaHV,HoTen,NgaySinh,Lop,KhoaHoc,Email\r\n202301134,Nguyễn Minh Anh,2004-05-20,CNTT3,K59,hv202301134@example.test\r\n"
+        : `MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy,KyLuatDen\r\n202301201,${queryYear()},1,8.2,Giỏi,Tốt,7.4,\r\n`;
+    const url = URL.createObjectURL(
+      new Blob(["\ufeff" + sample], { type: "text/csv;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = id === "students" ? "mau-hoc-vien.csv" : "mau-ket-qua.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 document.addEventListener("click", async (event) => {
   const target = event.target;
   if (target.closest("[data-close]")) {
-    $("#modal-root").innerHTML = "";
+    target.closest("dialog").close();
     return;
   }
   const nav = target.closest("[data-page]");
@@ -444,9 +544,130 @@ document.addEventListener("click", async (event) => {
       notify(e.message, true);
     }
 });
+async function openCorrectionForm() {
+  const students = await api("/api/students");
+  const dialog = modal(
+    "Gửi yêu cầu điều chỉnh",
+    "",
+    [
+      field(
+        "MaHV",
+        "Học viên",
+        "select",
+        state.user.MaHV || students[0]?.MaHV || "",
+        true,
+        studentOptions(students),
+      ),
+      field("target", "Nội dung cần sửa", "select"),
+      field("NoiDungDeNghi", "Giá trị mới"),
+      field("LyDo", "Lý do", "textarea"),
+    ],
+    "Gửi yêu cầu",
+    (values) => {
+      const [kind, key, column] = values.target.split(":");
+      return send("/api/corrections", {
+        MaHV: values.MaHV,
+        BangDuLieu: kind === "student" ? "HOCVIEN" : "DSNGUON",
+        KhoaBanGhi: key,
+        TruongDuLieu: column,
+        NoiDungDeNghi: values.NoiDungDeNghi,
+        LyDo: values.LyDo,
+      });
+    },
+  );
+  dialog.querySelector("[name=MaHV]").onchange = () =>
+    loadCorrectionTargets(dialog);
+  dialog.querySelector("[name=target]").onchange = () =>
+    showCorrectionValue(dialog);
+  await loadCorrectionTargets(dialog);
+}
+async function loadCorrectionTargets(dialog) {
+  const code = dialog.querySelector("[name=MaHV]").value;
+  const select = dialog.querySelector("[name=target]");
+  select.innerHTML = '<option value="">Chọn…</option>';
+  dialog.correctionTargets = null;
+  showCorrectionValue(dialog);
+  if (!code) return;
+  try {
+    const data = await api(
+      "/api/correction-targets?student=" + encodeURIComponent(code),
+    );
+    if (
+      !dialog.isConnected ||
+      dialog.querySelector("[name=MaHV]").value !== code
+    )
+      return;
+    dialog.correctionTargets = data;
+    const options = ["HoTen", "Lop", "KhoaHoc", "NgaySinh"].map((key) => ({
+      value: `student:${code}:${key}`,
+      label: correctionFieldName(key),
+    }));
+    for (const source of data.sources)
+      for (const key of ["TenDot", "YKien"])
+        options.push({
+          value: `source:${source.Id}:${key}`,
+          label: `${source.TenDot} · ${correctionFieldName(key)}`,
+        });
+    select.innerHTML =
+      '<option value="">Chọn…</option>' +
+      options
+        .map((x) => `<option value="${esc(x.value)}">${esc(x.label)}</option>`)
+        .join("");
+    showCorrectionValue(dialog);
+  } catch (e) {
+    if (dialog.isConnected)
+      dialog.querySelector("#modal-error").textContent = e.message;
+  }
+}
+function showCorrectionValue(dialog) {
+  const select = dialog.querySelector("[name=target]");
+  const [kind, id, key] = select.value.split(":");
+  const record =
+    kind === "student"
+      ? dialog.correctionTargets?.student
+      : dialog.correctionTargets?.sources.find((x) => String(x.Id) === id);
+  dialog.querySelector(".current-value")?.remove();
+  if (record)
+    select.insertAdjacentHTML(
+      "afterend",
+      `<span class="current-value">Hiện tại: ${esc(key === "NgaySinh" ? dateText(record[key]) : record[key] || "Chưa có")}</span>`,
+    );
+  const input = dialog.querySelector("[name=NoiDungDeNghi]");
+  input.type = key === "NgaySinh" ? "date" : "text";
+  input.value = "";
+}
 document.addEventListener("input", (event) => {
   if (event.target.matches("[data-table-search]"))
     filterVisibleTable(event.target);
+});
+document.addEventListener("change", (event) => {
+  if (event.target.matches("[data-candidate]")) {
+    const selected = state.cache.selectedCandidates;
+    if (event.target.checked) selected.add(event.target.value);
+    else selected.delete(event.target.value);
+    $("[data-action=propose]").textContent = selected.size
+      ? `Lập danh sách (${selected.size})`
+      : "Lập danh sách đã chọn";
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (
+    event.target.matches("[role=tab]") &&
+    ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+  ) {
+    const tabs = [...document.querySelectorAll("[role=tab]")];
+    const index = tabs.indexOf(event.target);
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? tabs.length - 1
+          : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) %
+            tabs.length;
+    event.preventDefault();
+    tabs[next].click();
+    tabs[next].focus();
+  }
 });
 document.addEventListener("submit", async (event) => {
   if (!["year-form", "student-search-form"].includes(event.target.id)) return;

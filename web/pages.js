@@ -5,8 +5,8 @@ async function openAuditUser(identity) {
   if (!account) throw new Error("Không tìm thấy tài khoản");
   const sessions = await api(`/api/audit/users/${identity}/sessions`);
   state.cache.auditUser = identity;
-  $("#audit-session-panel").innerHTML =
-    `<h3>Nhật ký của ${esc(account.HoTen)} · ${esc(account.TenDangNhap)}</h3>` +
+  details(
+    `Nhật ký · ${account.HoTen}`,
     table(
       ["Phiên", "Bắt đầu", "Lần cuối", "Thao tác", ""],
       sessions.map((item) => [
@@ -15,14 +15,14 @@ async function openAuditUser(identity) {
           : "Ngoài phiên / dữ liệu cũ",
         dateTimeText(item.BatDau),
         dateTimeText(item.GanNhat),
-        `${item.SoThaoTac} · ${item.DaDangXuat ? "Đã đăng xuất" : "Chưa ghi nhận đăng xuất"}`,
+        `${item.SoThaoTac} · ${item.DaDangXuat ? "Đã đăng xuất" : "Chưa đăng xuất"}`,
         button(
           "Xem chi tiết",
           `audit-session:${identity}:${item.PhienId || "legacy"}`,
         ),
       ]),
-    ) +
-    `<div id="audit-entry-panel" style="margin-top:18px"><p class="small-note">Chọn một phiên để xem chi tiết.</p></div>`;
+    ),
+  );
 }
 async function openAuditSession(identity, phien, before = null) {
   const query = new URLSearchParams({ phien });
@@ -31,21 +31,59 @@ async function openAuditSession(identity, phien, before = null) {
   state.cache.auditEntries = before
     ? [...(state.cache.auditEntries || []), ...result.rows]
     : result.rows;
-  $("#audit-entry-panel").innerHTML =
-    `<h3>Chi tiết ${phien === "legacy" ? "ngoài phiên / dữ liệu cũ" : `phiên ${esc(phien.slice(0, 8))}`}</h3>` +
+  const content =
     table(
       ["Thời gian", "Hành động", "Đối tượng", "Nội dung"],
       state.cache.auditEntries.map((item) => [
         dateTimeText(item.ThoiGian),
-        esc(item.HanhDong),
-        `${esc(item.DoiTuong)} · ${esc(item.MaDoiTuong)}`,
+        esc(auditLabels[item.HanhDong] || item.HanhDong),
+        `${esc(auditLabels[item.DoiTuong] || item.DoiTuong)} · ${esc(item.MaDoiTuong)}`,
         esc(item.NoiDung || "—"),
       ]),
     ) +
     (result.has_more
       ? `<p style="margin-top:12px">${button("Tải thêm thao tác", `audit-more:${identity}:${phien}:${result.next_before}`)}</p>`
       : "");
+  if (before)
+    state.cache.auditDialog.querySelector(".modal-body").innerHTML = content;
+  else
+    state.cache.auditDialog = details(
+      phien === "legacy"
+        ? "Nhật ký cũ"
+        : `Thao tác · Phiên ${phien.slice(0, 8)}`,
+      content,
+      { back: true },
+    );
 }
+const auditLabels = {
+  LOGIN: "Đăng nhập",
+  LOGOUT: "Đăng xuất",
+  CREATE: "Thêm mới",
+  UPDATE: "Cập nhật",
+  DELETE: "Xóa",
+  CHANGE_PASSWORD: "Đổi mật khẩu",
+  VIEW_RESULTS: "Xem kết quả học tập",
+  PRINT_DOC: "In danh sách",
+  BULK_STUDENTS: "Nhập học viên từ CSV",
+  BULK_RESULTS: "Nhập điểm từ CSV",
+  REQUEST_CORRECTION: "Gửi yêu cầu điều chỉnh",
+  DECIDE_CORRECTION: "Xử lý yêu cầu điều chỉnh",
+  PERMISSION: "Phân quyền",
+  APPROVE: "Thông qua",
+  1.1: "Cập nhật kết quả học tập",
+  1.2: "Lập danh sách nguồn",
+  1.3: "Xét danh sách nguồn",
+  1.4: "Ghi nhận bồi dưỡng",
+  NGUOIDUNG: "Tài khoản",
+  HOCVIEN: "Học viên",
+  KETQUAHTRL: "Kết quả học tập",
+  DSNGUON: "Danh sách nguồn",
+  TIEUCHIXET: "Tiêu chí xét",
+  KEHOACHPTD: "Kế hoạch nguồn",
+  PHANQUYEN: "Quyền nghiệp vụ",
+  YEUCAUDIEUCHINH: "Yêu cầu điều chỉnh",
+  GIAYCNBD: "Giấy chứng nhận bồi dưỡng",
+};
 const field = (
   name,
   label,
@@ -55,6 +93,102 @@ const field = (
   options = [],
 ) => ({ name, label, type, value, required, options });
 const can = (...roles) => roles.includes(state.user.MaNhom);
+const studentOptions = (students) =>
+  students.map((x) => ({ value: x.MaHV, label: `${x.HoTen} · ${x.MaHV}` }));
+async function refreshDetails() {
+  if (state.cache.resultDialog?.isConnected)
+    await showResults(state.cache.resultStudent, state.cache.resultDialog);
+  if (state.cache.correctionDialog?.isConnected)
+    showCorrection(state.cache.correctionId, state.cache.correctionDialog);
+}
+const detailList = (rows) =>
+  `<dl class="detail-list">${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value ?? "—")}</dd></div>`).join("")}</dl>`;
+const correctionFields = {
+  HoTen: "Họ tên",
+  Lop: "Lớp",
+  KhoaHoc: "Khóa học",
+  NgaySinh: "Ngày sinh",
+  TenDot: "Tên đợt",
+  YKien: "Ý kiến chi ủy",
+};
+const correctionFieldName = (key) => correctionFields[key] || key;
+function showCandidate(code) {
+  const x = state.cache.assessment.items.find((x) => x.MaHV === code);
+  details(
+    x.HoTen,
+    detailList([
+      ["Mã học viên", x.MaHV],
+      ["Đơn vị", x.DonVi],
+      ["Lớp", x.Lop],
+      ["Điểm học tập", x.DiemTB],
+      ["Điểm chỉ huy", x.DiemChiHuy],
+      ["Rèn luyện", x.XepLoaiRL],
+      ["Đánh giá", x.LyDo],
+      ["Điểm kỳ trước", x.DiemTruoc],
+      [
+        "Xu hướng",
+        x.GiamDiem ? "Giảm trên 0,5 điểm" : "Không có cảnh báo giảm điểm",
+      ],
+      ["Danh sách nguồn", x.TrongNguon ? "Đã thông qua" : "Chưa vào nguồn"],
+      ["Bồi dưỡng", x.DaBoiDuong ? "Đã hoàn thành" : "Chưa ghi nhận"],
+    ]),
+  );
+}
+function showSource(id) {
+  const x = state.cache.sources.find((x) => String(x.Id) === id);
+  const members = (x.MaHVList || "")
+    .split(",")
+    .filter(Boolean)
+    .map(
+      (code) =>
+        state.cache.assessment.items.find((x) => x.MaHV === code) || {
+          MaHV: code,
+        },
+    );
+  details(
+    x.TenDot,
+    detailList([
+      ["Đơn vị", x.DonVi],
+      ["Năm học", x.NamHoc],
+      ["Ngày lập", dateText(x.NgayLap)],
+      ["Trạng thái", statusName[x.TrangThaiDuyet]],
+      ["Ý kiến chi ủy", x.YKien || "—"],
+    ]) +
+      table(
+        ["Mã học viên", "Họ tên", "Lớp"],
+        members.map((x) => [
+          esc(x.MaHV),
+          esc(x.HoTen || "—"),
+          esc(x.Lop || "—"),
+        ]),
+      ) +
+      `<p><a class="button" href="/api/source-lists/${x.Id}/print" target="_blank" rel="noopener">In danh sách</a></p>`,
+  );
+}
+function showCorrection(id, existing = null) {
+  const x = state.cache.corrections.find((x) => String(x.Id) === id);
+  const content =
+    detailList([
+      ["Mã học viên", x.MaHV],
+      ["Nội dung", correctionFieldName(x.TruongDuLieu)],
+      ["Giá trị đề nghị", x.NoiDungDeNghi],
+      ["Lý do", x.LyDo],
+      ["Trạng thái", x.TrangThai],
+      ["Ngày gửi", dateTimeText(x.NgayTao)],
+      ["Lý do xử lý", x.LyDoXuLy || "—"],
+    ]) +
+    (can("chiuy") && x.TrangThai === "Chờ duyệt"
+      ? button("Xử lý yêu cầu", `correction:${id}`, "primary")
+      : "");
+  if (existing?.isConnected)
+    existing.querySelector(".modal-body").innerHTML = content;
+  else
+    state.cache.correctionDialog = details(
+      `Yêu cầu điều chỉnh · ${x.HoTen}`,
+      content,
+    );
+  state.cache.correctionId = id;
+}
 const queryYear = () => state.cache.year || currentSchoolYear();
 const yearControl = () =>
   `<form id="year-form" class="filter-bar"><label>Năm học <input name="year" value="${esc(queryYear())}" pattern="[0-9]{4}-[0-9]{4}" required></label><button class="button primary">Xem số liệu</button></form>`;
@@ -92,7 +226,6 @@ async function renderStudents() {
   $("#content").innerHTML =
     heading(
       "Danh mục học viên",
-      "Tìm theo mã hoặc họ tên; sắp xếp tên trước họ sau.",
       can("canbo", "quantri")
         ? button("Thêm học viên", "student:new", "primary")
         : "",
@@ -115,14 +248,12 @@ async function renderStudents() {
             ? button("Kết quả", `results:${x.MaHV}`)
             : ""),
       ]),
-    ) +
-    '<section id="result-panel"></section>';
+    );
 }
-async function showResults(code) {
+async function showResults(code, existing = null) {
   const rows = await api(`/api/students/${code}/results`);
   state.cache.results = rows;
-  $("#result-panel").innerHTML =
-    `<h2>Kết quả ${esc(code)}</h2>` +
+  const content =
     (can("canbo") ? button("Nhập kết quả", `step:1.1:${code}`) : "") +
     table(
       ["Năm học", "Kỳ", "Điểm", "Chỉ huy", "Học tập", "Rèn luyện", ""],
@@ -139,6 +270,21 @@ async function showResults(code) {
           : "",
       ]),
     );
+  if (existing?.isConnected)
+    existing.querySelector(".modal-body").innerHTML = content;
+  else {
+    const student = state.cache.students?.find((x) => x.MaHV === code);
+    state.cache.resultDialog = details(
+      `Kết quả học tập · ${student?.HoTen || code}`,
+      content,
+      {
+        onClose: () => {
+          state.cache.resultDialog = null;
+        },
+      },
+    );
+  }
+  state.cache.resultStudent = code;
 }
 async function renderSources() {
   const year = queryYear();
@@ -154,11 +300,12 @@ async function renderSources() {
     sources: lists,
     criteria,
     plans,
+    certificates,
   });
+  state.cache.selectedCandidates = new Set();
   $("#content").innerHTML =
     heading(
       "Nguồn phát triển Đảng",
-      "Rà soát theo tiêu chí, xem lý do và chọn học viên để đề xuất.",
       can("canbo")
         ? button("Nhập kết quả", "step:1.1") +
             button("Nhập điểm CSV", "import:results") +
@@ -166,10 +313,24 @@ async function renderSources() {
         : "",
     ) +
     yearControl() +
-    `<div class="notice">${data.criteria ? `Tiêu chí: học tập ≥ ${data.criteria.DiemToiThieu}; chỉ huy ≥ ${data.criteria.DiemChiHuyToiThieu}; rèn luyện từ ${esc(data.criteria.XepLoaiRLToiThieu)}; hết thời hạn kỷ luật.` : "Cần cán bộ tổ chức lập tiêu chí và chi ủy thông qua."} Thứ tự gợi ý: điểm học tập, chỉ huy, rèn luyện. Cán bộ quyết định danh sách đề xuất; chi ủy xét thông qua.</div>` +
+    `<div class="tabs" role="tablist" aria-label="Nguồn phát triển Đảng">${[
+      ["review", "Rà soát học viên"],
+      ["lists", "Danh sách nguồn"],
+      ["training", "Bồi dưỡng"],
+      ["settings", "Tiêu chí & chỉ tiêu"],
+    ]
+      .map(
+        ([id, label]) =>
+          `<button type="button" role="tab" id="tab-${id}" aria-controls="source-${id}" data-action="source-tab:${id}">${label}</button>`,
+      )
+      .join(
+        "",
+      )}</div><section id="source-review" role="tabpanel" aria-labelledby="tab-review">` +
+    (data.criteria
+      ? button("Tiêu chí đang áp dụng", "active-criteria")
+      : '<div class="notice">Chưa có tiêu chí đã thông qua cho năm học này.</div>') +
     summaryTable(data.summary) +
-    `<h2>Rà soát học viên</h2><div class="filter-bar">${button("Tất cả", "filter:all")}${button("Đạt, chưa vào nguồn", "filter:eligible")}${button("Chưa đạt", "filter:failed")}${can("canbo") ? button("Đề xuất đã chọn", "propose", "primary") : ""}</div><div id="candidate-table"></div>` +
-    `<h2>Danh sách nguồn</h2>` +
+    `<div class="filter-bar">${button("Tất cả", "filter:all")}${button("Đạt, chưa vào nguồn", "filter:eligible")}${button("Chưa đạt", "filter:failed")}${can("canbo") ? button("Lập danh sách đã chọn", "propose", "primary") : ""}</div><div id="candidate-table"></div></section><section id="source-lists" role="tabpanel" aria-labelledby="tab-lists" hidden>` +
     table(
       ["Mã", "Đợt", "Đơn vị", "Năm học", "Số HV", "Trạng thái", "Ý kiến", ""],
       lists.map((x) => [
@@ -180,7 +341,7 @@ async function renderSources() {
         x.SoHocVien,
         pill(statusName[x.TrangThaiDuyet]),
         esc(x.YKien),
-        `<a class="button small" href="/api/source-lists/${x.Id}/print" target="_blank">In</a>` +
+        button("Chi tiết", `source-detail:${x.Id}`) +
           (x.TrangThaiDuyet !== 3
             ? can("canbo")
               ? button("Sửa", `source:${x.Id}`) +
@@ -191,7 +352,7 @@ async function renderSources() {
             : ""),
       ]),
     ) +
-    `<h2>Tiêu chí xét</h2>` +
+    '</section><section id="source-settings" role="tabpanel" aria-labelledby="tab-settings" hidden><h2>Tiêu chí xét</h2>' +
     (can("tochuc") ? button("Thêm tiêu chí", "criteria:new") : "") +
     table(
       ["Tên đợt", "Năm học", "Điểm", "Chỉ huy", "Rèn luyện", "Trạng thái", ""],
@@ -217,9 +378,8 @@ async function renderSources() {
         pill(statusName[x.TrangThaiDuyet]),
         configActions("plans", x),
       ]),
-    );
-  $("#content").innerHTML +=
-    "<h2>Kết quả bồi dưỡng</h2>" +
+    ) +
+    '</section><section id="source-training" role="tabpanel" aria-labelledby="tab-training" hidden>' +
     table(
       ["Mã HV", "Họ tên", "Đơn vị", "Số giấy chứng nhận", "Ngày cấp"],
       certificates.map((x) => [
@@ -229,8 +389,21 @@ async function renderSources() {
         esc(x.SoGiay),
         dateText(x.NgayCap),
       ]),
-    );
+    ) +
+    "</section>";
   fillCandidates("all");
+  selectSourceTab(state.cache.sourceTab || "review");
+}
+function selectSourceTab(name) {
+  state.cache.sourceTab = name;
+  document.querySelectorAll("[role=tabpanel]").forEach((panel) => {
+    panel.hidden = panel.id !== `source-${name}`;
+  });
+  document.querySelectorAll("[role=tab]").forEach((tab) => {
+    const active = tab.id === `tab-${name}`;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+  });
 }
 function configActions(type, x) {
   return x.TrangThaiDuyet === 3
@@ -243,54 +416,38 @@ function configActions(type, x) {
         : "";
 }
 function fillCandidates(filter) {
+  document
+    .querySelectorAll('[data-action^="filter:"]')
+    .forEach((button) =>
+      button.setAttribute(
+        "aria-pressed",
+        String(button.dataset.action === `filter:${filter}`),
+      ),
+    );
   const rows = state.cache.assessment.items.filter(
     (x) =>
       filter === "all" ||
       (filter === "eligible" ? x.eligible && !x.TrongNguon : !x.eligible),
   );
   $("#candidate-table").innerHTML = table(
-    [
-      "Chọn",
-      "Mã",
-      "Họ tên",
-      "Đơn vị",
-      "Điểm",
-      "Chỉ huy",
-      "Rèn luyện",
-      "Đánh giá",
-      "Theo dõi",
-    ],
+    ["Chọn", "Mã", "Họ tên", "Đơn vị", "Điểm", "Đánh giá", ""],
     rows.map((x) => [
       can("canbo") && x.eligible && !x.TrongNguon
-        ? `<input type="checkbox" data-candidate value="${esc(x.MaHV)}" aria-label="Chọn ${esc(x.MaHV)}">`
+        ? `<input type="checkbox" data-candidate value="${esc(x.MaHV)}" ${state.cache.selectedCandidates.has(x.MaHV) ? "checked" : ""} aria-label="Chọn ${esc(x.MaHV)}">`
         : "",
       esc(x.MaHV),
       esc(x.HoTen),
       esc(x.DonVi),
       x.DiemTB ?? "—",
-      x.DiemChiHuy ?? "—",
-      esc(x.XepLoaiRL),
-      esc(x.LyDo),
-      esc(
-        [
-          x.TrongNguon ? "Đã trong nguồn" : "",
-          x.DaBoiDuong ? "Đã bồi dưỡng" : "",
-          x.GiamDiem ? "Điểm giảm > 0,5" : "",
-        ]
-          .filter(Boolean)
-          .join("; "),
-      ),
+      pill(x.eligible ? "Đạt" : "Chưa đạt"),
+      button("Chi tiết", `candidate-detail:${x.MaHV}`),
     ]),
   );
 }
 async function renderReports() {
   const rows = await api("/api/reports?year=" + queryYear());
   $("#content").innerHTML =
-    heading(
-      "Báo cáo thống kê",
-      "Thống kê nguồn theo năm học và đơn vị trong phạm vi quản lý.",
-      button("In báo cáo", "print"),
-    ) +
+    heading("Báo cáo thống kê", button("In báo cáo", "print")) +
     yearControl() +
     `<a class="button" href="/api/reports/export?year=${esc(queryYear())}">Xuất CSV</a>` +
     summaryTable(rows);
@@ -303,8 +460,10 @@ async function renderAudit() {
   ]);
   state.cache.users = users;
   $("#content").innerHTML =
-    heading("Nhật ký", "Chọn tài khoản, sau đó chọn phiên để xem thao tác.") +
-    `<div class="notice">Chuỗi nhật ký: ${check.valid ? "Hợp lệ" : "Có thay đổi"} · ${check.checked} bản ghi</div>` +
+    heading("Nhật ký") +
+    (check.valid
+      ? ""
+      : '<div class="notice">Nhật ký có dấu hiệu bị thay đổi.</div>') +
     table(
       ["Tài khoản", "Họ tên", ""],
       users.map((x) => [
@@ -313,7 +472,7 @@ async function renderAudit() {
         button("Nhật ký", `audit-user:${x.Id}`),
       ]),
     ) +
-    '<section id="audit-session-panel"></section><h2>Lịch sử đăng nhập</h2>' +
+    "<h2>Lịch sử đăng nhập</h2>" +
     table(
       ["Thời gian", "Tài khoản", "Kết quả"],
       logins.map((x) => [
@@ -327,7 +486,6 @@ async function renderAccount() {
   $("#content").innerHTML =
     heading(
       "Đăng nhập - Tài khoản",
-      "Quản lý phiên và thông tin tài khoản.",
       button("Đổi mật khẩu", "password") + button("Đăng xuất", "logout"),
     ) +
     `<div class="card section-card">${esc(state.user.HoTen)} · ${esc(roleName[state.user.MaNhom])} · ${esc(state.user.PhamViDonVi || "Toàn hệ thống")}</div>`;
@@ -377,32 +535,15 @@ async function renderPrivacy() {
   const rows = await api("/api/corrections");
   state.cache.corrections = rows;
   $("#content").innerHTML =
-    heading(
-      "Quyền riêng tư",
-      "Thông tin học viên giới hạn theo đơn vị; yêu cầu sửa phải có người khác xét duyệt.",
-      button("Gửi yêu cầu điều chỉnh", "correction"),
-    ) +
-    `<div class="notice">Hình thức kỷ luật được mã hóa trong CSDL. Nhật ký ghi người và phiên thực hiện. Báo cáo tổng hợp chỉ xuất số liệu theo đơn vị.</div>` +
+    heading("Quyền riêng tư", button("Gửi yêu cầu điều chỉnh", "correction")) +
     table(
-      [
-        "Mã",
-        "Học viên",
-        "Bảng / trường",
-        "Đề nghị",
-        "Trạng thái",
-        "Lý do xử lý",
-        "",
-      ],
+      ["Mã", "Học viên", "Nội dung điều chỉnh", "Trạng thái", ""],
       rows.map((x) => [
         x.Id,
         esc(x.HoTen),
-        esc(x.BangDuLieu + "." + x.TruongDuLieu),
-        esc(x.NoiDungDeNghi),
+        esc(correctionFieldName(x.TruongDuLieu)),
         pill(x.TrangThai),
-        esc(x.LyDoXuLy),
-        can("chiuy") && x.TrangThai === "Chờ duyệt"
-          ? button("Xử lý", `correction:${x.Id}`)
-          : "",
+        button("Chi tiết", `correction-detail:${x.Id}`),
       ]),
     );
 }

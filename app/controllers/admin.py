@@ -10,7 +10,7 @@ from ..repositories.database import (
     vietnamese_name_order,
 )
 from ..services.security import password_hash
-from ..services.workflow import audit, fail, verify_audit
+from ..services.workflow import audit, fail, verify_audit, student_row
 from fastapi import APIRouter
 from .auth import csrf, role, session
 
@@ -169,6 +169,22 @@ def corrections(user: dict = Depends(session)):
     query += " ORDER BY r.Id DESC"
     with connect() as connection:
         return all_rows(connection.cursor().execute(query, *params))
+
+
+@router.get("/api/correction-targets")
+def correction_targets(student: str, user: dict = Depends(session)):
+    role(user, "hocvien", "canbo", "chiuy", "tochuc")
+    with connect() as connection:
+        cursor = connection.cursor()
+        person = student_row(cursor, student, user)
+        sources = all_rows(
+            cursor.execute(
+                "SELECT d.Id,d.TenDot,d.YKien FROM DSNGUON d JOIN CT_DSNGUON c ON c.DsNguonId=d.Id "
+                "WHERE c.MaHV=? AND d.TrangThaiDuyet=3 ORDER BY d.Id DESC",
+                student,
+            )
+        )
+        return dict(student=person, sources=sources)
 
 
 @router.post("/api/corrections")

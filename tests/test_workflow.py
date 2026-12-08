@@ -354,6 +354,18 @@ def test_configuration_crud_and_accounts(clients):
     )
 
 
+def test_correction_targets_match_user_scope(clients):
+    hv, cb, tc, admin = [clients[x] for x in ("hocvien", "canbo", "tochuc", "quantri")]
+    target = ok(hv.get("/api/correction-targets?student=202301201"))
+    assert target["student"]["MaHV"] == "202301201"
+    assert any(row["Id"] == 1 for row in target["sources"])
+    assert set(target["sources"][0]) == {"Id", "TenDot", "YKien"}
+    assert hv.get("/api/correction-targets?student=202301207").status_code == 403
+    assert cb.get("/api/correction-targets?student=202201202").status_code == 403
+    assert tc.get("/api/correction-targets?student=202201202").status_code == 200
+    assert admin.get("/api/correction-targets?student=202301201").status_code == 403
+
+
 def test_standalone_sql_installer():
     import subprocess
     from pathlib import Path
