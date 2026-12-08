@@ -553,12 +553,172 @@ function fillCandidates(filter = state.cache.candidateFilter || "all") {
   );
 }
 async function renderReports() {
-  const rows = await api("/api/reports?" + periodQuery());
+  const data = await api("/api/reports/detail?" + periodQuery());
+  const pct = (v) => `${Number(v || 0).toFixed(1)}%`;
+  const criteriaText = data.criteria
+    ? `${data.criteria.TenDot} (HT ≥ ${Number(data.criteria.DiemToiThieu).toFixed(2)} · Chỉ huy ≥ ${Number(data.criteria.DiemChiHuyToiThieu).toFixed(2)} · RL ≥ ${data.criteria.XepLoaiRLToiThieu})`
+    : "Chưa có tiêu chí đã thông qua";
+  const periodsText = data.periods
+    .map((p) => `HK${p.HocKy} ${p.NamHoc}`)
+    .join(" · ");
+  const unitRows = data.summary.map((x, i) => [
+    i + 1,
+    esc(x.DonVi),
+    x.SoHocVien,
+    x.DuDieuKien,
+    pct(x.TyLeDuDieuKien),
+    x.ChuaDuDieuKien,
+    x.DatChuaVaoNguon,
+    x.TrongNguon,
+    x.DaBoiDuong,
+    pct(x.TyLeBoiDuong),
+    x.ChiTieu,
+    pct(x.TyLeDatChiTieu),
+    x.ConThieu,
+    x.DeXuat,
+    x.GiamDiem,
+    x.ConKyLuat,
+  ]);
+  const t = data.summary_total;
+  unitRows.push([
+    "",
+    `<strong>${esc(t.DonVi)}</strong>`,
+    `<strong>${t.SoHocVien}</strong>`,
+    `<strong>${t.DuDieuKien}</strong>`,
+    `<strong>${pct(t.TyLeDuDieuKien)}</strong>`,
+    `<strong>${t.ChuaDuDieuKien}</strong>`,
+    `<strong>${t.DatChuaVaoNguon}</strong>`,
+    `<strong>${t.TrongNguon}</strong>`,
+    `<strong>${t.DaBoiDuong}</strong>`,
+    `<strong>${pct(t.TyLeBoiDuong)}</strong>`,
+    `<strong>${t.ChiTieu}</strong>`,
+    `<strong>${pct(t.TyLeDatChiTieu)}</strong>`,
+    `<strong>${t.ConThieu}</strong>`,
+    `<strong>${t.DeXuat}</strong>`,
+    `<strong>${t.GiamDiem}</strong>`,
+    `<strong>${t.ConKyLuat}</strong>`,
+  ]);
+
+  const classRows = data.by_class.map((x, i) => [
+    i + 1,
+    esc(x.DonVi),
+    esc(x.KhoaHoc),
+    esc(x.Lop),
+    x.SoHocVien,
+    x.DuDieuKien,
+    pct(x.TyLeDuDieuKien),
+    x.ChuaDuDieuKien,
+    x.DatChuaVaoNguon,
+    x.TrongNguon,
+    x.DaBoiDuong,
+    x.GiamDiem,
+    x.ConKyLuat,
+  ]);
+  const ct = data.class_total;
+  classRows.push([
+    "",
+    `<strong>${esc(ct.DonVi)}</strong>`,
+    "",
+    "",
+    `<strong>${ct.SoHocVien}</strong>`,
+    `<strong>${ct.DuDieuKien}</strong>`,
+    `<strong>${pct(ct.TyLeDuDieuKien)}</strong>`,
+    `<strong>${ct.ChuaDuDieuKien}</strong>`,
+    `<strong>${ct.DatChuaVaoNguon}</strong>`,
+    `<strong>${ct.TrongNguon}</strong>`,
+    `<strong>${ct.DaBoiDuong}</strong>`,
+    `<strong>${ct.GiamDiem}</strong>`,
+    `<strong>${ct.ConKyLuat}</strong>`,
+  ]);
+
   $("#content").innerHTML =
     heading("Báo cáo thống kê", button("In báo cáo", "print")) +
     yearControl() +
-    `<a class="button" href="/api/reports/export?${periodQuery()}">Xuất CSV</a>` +
-    summaryTable(rows);
+    `<div class="filter-bar"><a class="button primary" href="/api/reports/export-excel?${periodQuery()}" download>Xuất Excel (.xls)</a></div>` +
+    `<div class="card section-card">${detailList([
+      ["Phạm vi đơn vị", data.meta.PhamViDonVi],
+      ["Kỳ báo cáo", `Học kỳ ${data.meta.HocKyXet} · Năm học ${data.meta.NamHoc}`],
+      ["3 học kỳ đánh giá", periodsText],
+      ["Tiêu chí áp dụng", criteriaText],
+      ["Người lập", data.meta.NguoiLap],
+      ["Ngày xuất", dateText(data.meta.NgayXuat)],
+    ])}</div>` +
+    "<h2>I. Tổng hợp chỉ tiêu nguồn phát triển Đảng theo đơn vị</h2>" +
+    table(
+      [
+        "STT",
+        "Đơn vị",
+        "Tổng HV",
+        "Đủ ĐK",
+        "Tỷ lệ đủ ĐK",
+        "Chưa đủ ĐK",
+        "Đạt chưa vào nguồn",
+        "Đã vào nguồn",
+        "Đã bồi dưỡng",
+        "Tỷ lệ BD",
+        "Chỉ tiêu",
+        "Đạt CT",
+        "Còn thiếu",
+        "Có thể bổ sung",
+        "Giảm điểm",
+        "Còn kỷ luật",
+      ],
+      unitRows,
+    ) +
+    "<h2>II. Thống kê chi tiết theo Khóa / Lớp</h2>" +
+    table(
+      [
+        "STT",
+        "Đơn vị",
+        "Khóa",
+        "Lớp",
+        "Tổng HV",
+        "Đủ ĐK",
+        "Tỷ lệ đủ ĐK",
+        "Chưa đủ ĐK",
+        "Đạt chưa vào nguồn",
+        "Đã vào nguồn",
+        "Đã bồi dưỡng",
+        "Giảm điểm",
+        "Còn kỷ luật",
+      ],
+      classRows,
+    ) +
+    "<h2>III. Tổng hợp các đợt xét danh sách nguồn trong năm học</h2>" +
+    table(
+      [
+        "STT",
+        "Tên đợt",
+        "Đơn vị",
+        "Học kỳ xét",
+        "Ngày lập",
+        "Số HV",
+        "Trạng thái",
+        "Ngày duyệt",
+        "Ý kiến chi ủy",
+      ],
+      data.source_lists.map((x, i) => [
+        i + 1,
+        esc(x.TenDot),
+        esc(x.DonVi),
+        `HK${x.HocKyXet}`,
+        dateText(x.NgayLap),
+        x.SoHocVien,
+        pill(x.TrangThaiTen),
+        dateText(x.NgayDuyet),
+        esc(x.YKien || "—"),
+      ]),
+    ) +
+    "<h2>IV. Phân tích nguyên nhân chưa đủ điều kiện</h2>" +
+    table(
+      ["STT", "Nguyên nhân chưa đạt", "Số học viên", "Tỷ lệ / chưa đạt"],
+      data.failure_reasons.map((x, i) => [
+        i + 1,
+        esc(x.LyDo),
+        x.SoHocVien,
+        pct(x.TyLe),
+      ]),
+    );
 }
 async function renderAudit() {
   const [users, check, logins] = await Promise.all([
@@ -643,7 +803,7 @@ async function renderPrivacy() {
   const rows = await api("/api/corrections");
   state.cache.corrections = rows;
   $("#content").innerHTML =
-    heading("Quyền riêng tư", button("Gửi yêu cầu điều chỉnh", "correction")) +
+    heading("Yêu cầu điều chỉnh", button("Gửi yêu cầu điều chỉnh", "correction")) +
     table(
       ["Mã", "Học viên", "Nội dung điều chỉnh", "Trạng thái", ""],
       rows.map((x) => [

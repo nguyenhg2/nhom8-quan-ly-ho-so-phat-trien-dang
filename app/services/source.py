@@ -159,3 +159,206 @@ def assess(cursor, year, user, unit=None, semester=1):
         items=records,
         summary=sorted(groups.values(), key=lambda x: x["DonVi"]),
     )
+
+
+STATUS_LABELS = {0: "Chờ xét", 2: "Cần điều chỉnh", 3: "Đã thông qua"}
+
+
+def _pct(part: int, total: int) -> float:
+    return round(part * 100.0 / total, 1) if total > 0 else 0.0
+
+
+def build_report_data(cursor, year, user, unit=None, semester=1):
+    result = assess(cursor, year, user, unit, semester)
+    scoped_unit = (
+        user["PhamViDonVi"] if user["MaNhom"] in ("canbo", "chiuy") else unit
+    )
+    today = date.today().isoformat()
+    criteria = result["criteria"]
+    items = result["items"]
+
+    unit_extras = {}
+    class_groups = {}
+    reason_counts = {
+        "Chưa có tiêu chí đã thông qua": 0,
+        "Chưa đủ 3 học kỳ gần nhất": 0,
+        "Điểm học tập dưới ngưỡng": 0,
+        "Điểm chỉ huy thiếu hoặc dưới ngưỡng": 0,
+        "Xếp loại rèn luyện dưới ngưỡng": 0,
+        "Còn thời hạn kỷ luật": 0,
+    }
+    failed_total = 0
+
+    for item in items:
+        is_disciplined = bool(item["KyLuatDen"] and item["KyLuatDen"] >= today)
+        is_ready_new = bool(item["eligible"] and not item["TrongNguon"])
+        is_drop = bool(item["GiamDiem"])
+
+        u_extra = unit_extras.setdefault(
+            item["DonVi"],
+            dict(DatChuaVaoNguon=0, GiamDiem=0, ConKyLuat=0),
+        )
+        u_extra["DatChuaVaoNguon"] += int(is_ready_new)
+        u_extra["GiamDiem"] += int(is_drop)
+        u_extra["ConKyLuat"] += int(is_disciplined)
+
+        cls_key = (item["DonVi"], item["KhoaHoc"], item["Lop"])
+        cls = class_groups.setdefault(
+            cls_key,
+            dict(
+                DonVi=item["DonVi"],
+                KhoaHoc=item["KhoaHoc"],
+                Lop=item["Lop"],
+                SoHocVien=0,
+                DuDieuKien=0,
+                ChuaDuDieuKien=0,
+                DatChuaVaoNguon=0,
+                TrongNguon=0,
+                DaBoiDuong=0,
+                GiamDiem=0,
+                ConKyLuat=0,
+            ),
+        )
+        cls["SoHocVien"] += 1
+        cls["DuDieuKien"] += int(item["eligible"])
+        cls["ChuaDuDieuKien"] += int(not item["eligible"])
+        cls["DatChuaVaoNguon"] += int(is_ready_new)
+        cls["TrongNguon"] += int(item["TrongNguon"])
+        cls["DaBoiDuong"] += int(item["DaBoiDuong"])
+        cls["GiamDiem"] += int(is_drop)
+        cls["ConKyLuat"] += int(is_disciplined)
+
+        if not item["eligible"]:
+            failed_total += 1
+            available = [x for x in item["HocKyXet"] if "DiemTB" in x]
+            if not criteria:
+                reason_counts["Chưa có tiêu chí đã thông qua"] += 1
+            if len(available) < 3:
+                reason_counts["Chưa đủ 3 học kỳ gần nhất"] += 1
+            if criteria:
+                if any(x["DiemTB"] < criteria["DiemToiThieu"] for x in available):
+                    reason_counts["Điểm học tập dưới ngưỡng"] += 1
+                if any(
+                    x["DiemChiHuy"] is None
+                    or x["DiemChiHuy"] < criteria["DiemChiHuyToiThieu"]
+                    for x in available
+                ):
+                    reason_counts["Điểm chỉ huy thiếu hoặc dưới ngưỡng"] += 1
+                if any(
+                    REVIEW_RANK.get(x["XepLoaiRL"], -1)
+                    < REVIEW_RANK.get(criteria["XepLoaiRLToiThieu"], 99)
+                    for x in available
+                ):
+                    reason_counts["Xếp loại rèn luyện dưới ngưỡng"] += 1
+            if is_disciplined:
+                reason_counts["Còn thời hạn kỷ luật"] += 1
+
+    summary = []
+    for row in result["summary"]:
+        extra = unit_extras.get(
+            row["DonVi"], dict(DatChuaVaoNguon=0, GiamDiem=0, ConKyLuat=0)
+        )
+        enriched = {
+            **row,
+            "ChuaDuDieuKien": row["SoHocVien"] - row["DuDieuKien"],
+            "DatChuaVaoNguon": extra["DatChuaVaoNguon"],
+            "GiamDiem": extra["GiamDiem"],
+            "ConKyLuat": extra["ConKyLuat"],
+            "TyLeDuDieuKien": _pct(row["DuDieuKien"], row["SoHocVien"]),
+            "TyLeDatChiTieu": _pct(row["TrongNguon"], row["ChiTieu"]),
+            "TyLeBoiDuong": _pct(row["DaBoiDuong"], row["TrongNguon"]),
+        }
+        summary.append(enriched)
+
+    summary_total = dict(
+        DonVi="Tổng cộng",
+        SoHocVien=sum(x["SoHocVien"] for x in summary),
+        DuDieuKien=sum(x["DuDieuKien"] for x in summary),
+        ChuaDuDieuKien=sum(x["ChuaDuDieuKien"] for x in summary),
+        DatChuaVaoNguon=sum(x["DatChuaVaoNguon"] for x in summary),
+        TrongNguon=sum(x["TrongNguon"] for x in summary),
+        DaBoiDuong=sum(x["DaBoiDuong"] for x in summary),
+        ChiTieu=sum(x["ChiTieu"] for x in summary),
+        ConThieu=sum(x["ConThieu"] for x in summary),
+        DeXuat=sum(x["DeXuat"] for x in summary),
+        GiamDiem=sum(x["GiamDiem"] for x in summary),
+        ConKyLuat=sum(x["ConKyLuat"] for x in summary),
+    )
+    summary_total["TyLeDuDieuKien"] = _pct(
+        summary_total["DuDieuKien"], summary_total["SoHocVien"]
+    )
+    summary_total["TyLeDatChiTieu"] = _pct(
+        summary_total["TrongNguon"], summary_total["ChiTieu"]
+    )
+    summary_total["TyLeBoiDuong"] = _pct(
+        summary_total["DaBoiDuong"], summary_total["TrongNguon"]
+    )
+
+    by_class = []
+    for key in sorted(class_groups):
+        row = class_groups[key]
+        row["TyLeDuDieuKien"] = _pct(row["DuDieuKien"], row["SoHocVien"])
+        by_class.append(row)
+
+    class_total = dict(
+        DonVi="Tổng cộng",
+        KhoaHoc="",
+        Lop="",
+        SoHocVien=sum(x["SoHocVien"] for x in by_class),
+        DuDieuKien=sum(x["DuDieuKien"] for x in by_class),
+        ChuaDuDieuKien=sum(x["ChuaDuDieuKien"] for x in by_class),
+        DatChuaVaoNguon=sum(x["DatChuaVaoNguon"] for x in by_class),
+        TrongNguon=sum(x["TrongNguon"] for x in by_class),
+        DaBoiDuong=sum(x["DaBoiDuong"] for x in by_class),
+        GiamDiem=sum(x["GiamDiem"] for x in by_class),
+        ConKyLuat=sum(x["ConKyLuat"] for x in by_class),
+    )
+    class_total["TyLeDuDieuKien"] = _pct(
+        class_total["DuDieuKien"], class_total["SoHocVien"]
+    )
+
+    source_lists = all_rows(
+        cursor.execute(
+            "SELECT d.Id,d.TenDot,d.DonVi,d.NamHoc,d.HocKyXet,d.NgayLap,"
+            "COUNT(c.MaHV) AS SoHocVien,d.TrangThaiDuyet,d.NgayDuyet,d.YKien "
+            "FROM DSNGUON d LEFT JOIN CT_DSNGUON c ON c.DsNguonId=d.Id "
+            "WHERE d.NamHoc=? AND (? IS NULL OR d.DonVi=?) "
+            "GROUP BY d.Id,d.TenDot,d.DonVi,d.NamHoc,d.HocKyXet,d.NgayLap,d.TrangThaiDuyet,d.NgayDuyet,d.YKien "
+            "ORDER BY d.DonVi,d.HocKyXet,d.Id",
+            year,
+            scoped_unit,
+            scoped_unit,
+        )
+    )
+    for item in source_lists:
+        item["TrangThaiTen"] = STATUS_LABELS.get(item["TrangThaiDuyet"], "Không rõ")
+
+    failure_reasons = [
+        dict(
+            LyDo=reason,
+            SoHocVien=count,
+            TyLe=_pct(count, failed_total),
+        )
+        for reason, count in reason_counts.items()
+        if count > 0
+    ]
+    failure_reasons.sort(key=lambda x: (-x["SoHocVien"], x["LyDo"]))
+
+    return dict(
+        meta=dict(
+            NamHoc=year,
+            HocKyXet=semester,
+            PhamViDonVi=scoped_unit or "Toàn Học viện",
+            NguoiLap=user.get("HoTen") or user.get("TenDangNhap") or "",
+            NgayXuat=today,
+            TongChuaDat=failed_total,
+        ),
+        criteria=criteria,
+        periods=result["periods"],
+        summary=summary,
+        summary_total=summary_total,
+        by_class=by_class,
+        class_total=class_total,
+        source_lists=source_lists,
+        failure_reasons=failure_reasons,
+    )

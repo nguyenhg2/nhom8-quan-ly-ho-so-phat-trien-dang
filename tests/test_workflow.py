@@ -258,8 +258,9 @@ def test_reports_permissions_and_removed_modules(clients):
     rows = ok(tc.get("/api/reports?year=2026-2027"))
     assert len(rows) > 1 and sum(x["SoHocVien"] for x in rows) == 800
     assert len(ok(cb.get("/api/reports?year=2026-2027"))) == 1
-    export = cb.get("/api/reports/export?year=2026-2027")
+    export = cb.get("/api/reports/export-excel?year=2026-2027")
     assert export.status_code == 200 and "Nguyễn Minh Quân" not in export.text
+    assert cb.get("/api/reports/export?year=2026-2027").status_code == 404
     for path in (
         "/api/members",
         "/api/cases",

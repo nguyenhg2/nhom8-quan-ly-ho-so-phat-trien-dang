@@ -1,12 +1,38 @@
 from __future__ import annotations
-from fastapi import Depends
+import html
+from fastapi import APIRouter, Depends, Response
 from ..repositories.database import all_rows, connect, one_row, transaction
+from ..services.source import build_report_data
 from ..services.workflow import audit, fail
 from ..services.validation import text, school_year, score, as_int, REVIEW_RANK
-from fastapi import APIRouter
 from .auth import csrf, role, session
 
 router = APIRouter()
+
+
+def _vn_date(value: str | None) -> str:
+    if not value:
+        return "—"
+    parts = value[:10].split("-")
+    return f"{parts[2]}/{parts[1]}/{parts[0]}" if len(parts) == 3 else value
+
+
+def _pct_text(value: float) -> str:
+    return f"{value:.1f}%"
+
+
+def _criteria_summary(criteria: dict | None) -> str:
+    if not criteria:
+        return "Chưa có tiêu chí đã thông qua"
+    return (
+        f"{criteria['TenDot']} (Điểm HT >= {criteria['DiemToiThieu']:.2f}; "
+        f"Điểm chỉ huy >= {criteria['DiemChiHuyToiThieu']:.2f}; "
+        f"Rèn luyện >= {criteria['XepLoaiRLToiThieu']})"
+    )
+
+
+def _periods_summary(periods: list[dict]) -> str:
+    return "; ".join(f"HK{p['HocKy']} {p['NamHoc']}" for p in periods)
 
 
 @router.get("/api/reports")
@@ -14,53 +40,203 @@ def report(
     year: str, unit: str | None = None, semester: int = 1, user: dict = Depends(session)
 ):
     role(user, "canbo", "chiuy", "tochuc")
-    from ..services.source import assess
-
     with connect() as connection:
-        result = assess(connection.cursor(), year, user, unit, semester)
-    return result["summary"]
+        data = build_report_data(connection.cursor(), year, user, unit, semester)
+    return data["summary"]
 
 
-@router.get("/api/reports/export")
-def export_report(year: str, semester: int = 1, user: dict = Depends(session)):
-    import csv, io
-    from fastapi import Response
+@router.get("/api/reports/detail")
+def report_detail(
+    year: str, unit: str | None = None, semester: int = 1, user: dict = Depends(session)
+):
+    role(user, "canbo", "chiuy", "tochuc")
+    with connect() as connection:
+        return build_report_data(connection.cursor(), year, user, unit, semester)
 
-    rows = report(year, None, semester, user)
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(
+
+@router.get("/api/reports/export-excel")
+def export_report_excel(year: str, semester: int = 1, user: dict = Depends(session)):
+    role(user, "canbo", "chiuy", "tochuc")
+    with connect() as connection:
+        data = build_report_data(connection.cursor(), year, user, None, semester)
+
+    meta = data["meta"]
+    e = lambda v: html.escape("" if v is None else str(v))
+
+    def html_table(headers, rows, total_row=None, numeric_from=2):
+        head = "".join(f"<th>{e(h)}</th>" for h in headers)
+        body_rows = []
+        for r in rows:
+            cells = "".join(
+                f'<td class="{"num" if i >= numeric_from else ""}">{e(v)}</td>'
+                for i, v in enumerate(r)
+            )
+            body_rows.append(f"<tr>{cells}</tr>")
+        if total_row:
+            cells = "".join(
+                f'<td class="total {"num" if i >= numeric_from else ""}">{e(v)}</td>'
+                for i, v in enumerate(total_row)
+            )
+            body_rows.append(f"<tr>{cells}</tr>")
+        return f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(body_rows)}</tbody></table>"
+
+    unit_rows = [
         [
-            "Đơn vị",
-            "Học viên",
-            "Đủ điều kiện",
-            "Trong nguồn",
-            "Đã bồi dưỡng",
-            "Chỉ tiêu",
-            "Còn thiếu",
-            "Có thể đề xuất",
+            idx,
+            r["DonVi"],
+            r["SoHocVien"],
+            r["DuDieuKien"],
+            _pct_text(r["TyLeDuDieuKien"]),
+            r["ChuaDuDieuKien"],
+            r["DatChuaVaoNguon"],
+            r["TrongNguon"],
+            r["DaBoiDuong"],
+            _pct_text(r["TyLeBoiDuong"]),
+            r["ChiTieu"],
+            _pct_text(r["TyLeDatChiTieu"]),
+            r["ConThieu"],
+            r["DeXuat"],
+            r["GiamDiem"],
+            r["ConKyLuat"],
         ]
-    )
-    for row in rows:
-        writer.writerow(
-            [
-                row[key]
-                for key in (
-                    "DonVi",
-                    "SoHocVien",
-                    "DuDieuKien",
-                    "TrongNguon",
-                    "DaBoiDuong",
-                    "ChiTieu",
-                    "ConThieu",
-                    "DeXuat",
-                )
-            ]
-        )
+        for idx, r in enumerate(data["summary"], start=1)
+    ]
+    t = data["summary_total"]
+    unit_total = [
+        "",
+        t["DonVi"],
+        t["SoHocVien"],
+        t["DuDieuKien"],
+        _pct_text(t["TyLeDuDieuKien"]),
+        t["ChuaDuDieuKien"],
+        t["DatChuaVaoNguon"],
+        t["TrongNguon"],
+        t["DaBoiDuong"],
+        _pct_text(t["TyLeBoiDuong"]),
+        t["ChiTieu"],
+        _pct_text(t["TyLeDatChiTieu"]),
+        t["ConThieu"],
+        t["DeXuat"],
+        t["GiamDiem"],
+        t["ConKyLuat"],
+    ]
+
+    class_rows = [
+        [
+            idx,
+            r["DonVi"],
+            r["KhoaHoc"],
+            r["Lop"],
+            r["SoHocVien"],
+            r["DuDieuKien"],
+            _pct_text(r["TyLeDuDieuKien"]),
+            r["ChuaDuDieuKien"],
+            r["DatChuaVaoNguon"],
+            r["TrongNguon"],
+            r["DaBoiDuong"],
+            r["GiamDiem"],
+            r["ConKyLuat"],
+        ]
+        for idx, r in enumerate(data["by_class"], start=1)
+    ]
+    ct = data["class_total"]
+    class_total = [
+        "",
+        ct["DonVi"],
+        "",
+        "",
+        ct["SoHocVien"],
+        ct["DuDieuKien"],
+        _pct_text(ct["TyLeDuDieuKien"]),
+        ct["ChuaDuDieuKien"],
+        ct["DatChuaVaoNguon"],
+        ct["TrongNguon"],
+        ct["DaBoiDuong"],
+        ct["GiamDiem"],
+        ct["ConKyLuat"],
+    ]
+
+    list_rows = [
+        [
+            idx,
+            item["TenDot"],
+            item["DonVi"],
+            f"HK{item['HocKyXet']}",
+            _vn_date(item["NgayLap"]),
+            item["SoHocVien"],
+            item["TrangThaiTen"],
+            _vn_date(item["NgayDuyet"]),
+            item["YKien"] or "—",
+        ]
+        for idx, item in enumerate(data["source_lists"], start=1)
+    ] or [["", "Chưa có đợt xét danh sách nguồn nào trong năm học này", "", "", "", "", "", "", ""]]
+
+    reason_rows = [
+        [idx, item["LyDo"], item["SoHocVien"], _pct_text(item["TyLe"])]
+        for idx, item in enumerate(data["failure_reasons"], start=1)
+    ] or [["", "Tất cả học viên đều đạt điều kiện", 0, "0.0%"]]
+
+    doc = f"""<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  body {{ font-family: "Times New Roman", Arial, sans-serif; font-size: 11pt; }}
+  h1 {{ font-size: 15pt; margin: 0 0 8px; }}
+  h2 {{ font-size: 12pt; margin: 16px 0 6px; color: #16324f; }}
+  table {{ border-collapse: collapse; width: 100%; margin-bottom: 12px; }}
+  th, td {{ border: 1px solid #6b7d90; padding: 5px 8px; vertical-align: middle; }}
+  th {{ background: #e8eef5; font-weight: bold; text-align: center; }}
+  td.num {{ text-align: right; }}
+  td.total {{ background: #f4f7fa; font-weight: bold; }}
+  table.meta td {{ border: none; padding: 2px 8px 2px 0; }}
+</style>
+</head>
+<body>
+  <h1>BÁO CÁO THỐNG KÊ NGUỒN PHÁT TRIỂN ĐẢNG</h1>
+  <table class="meta">
+    <tr><td><b>Năm học:</b></td><td>{e(meta['NamHoc'])}</td><td><b>Học kỳ xét:</b></td><td>Học kỳ {e(meta['HocKyXet'])}</td></tr>
+    <tr><td><b>3 học kỳ đánh giá:</b></td><td>{e(_periods_summary(data['periods']))}</td><td><b>Phạm vi đơn vị:</b></td><td>{e(meta['PhamViDonVi'])}</td></tr>
+    <tr><td><b>Tiêu chí áp dụng:</b></td><td>{e(_criteria_summary(data['criteria']))}</td><td><b>Ngày xuất:</b></td><td>{e(_vn_date(meta['NgayXuat']))}</td></tr>
+    <tr><td><b>Người lập báo cáo:</b></td><td colspan="3">{e(meta['NguoiLap'])}</td></tr>
+  </table>
+
+  <h2>I. BẢNG TỔNG HỢP CHỈ TIÊU NGUỒN PHÁT TRIỂN ĐẢNG THEO ĐƠN VỊ</h2>
+  {html_table(
+      ["STT", "Đơn vị", "Tổng số HV", "Đủ ĐK", "Tỷ lệ đủ ĐK (%)", "Chưa đủ ĐK", "Đạt chưa vào nguồn", "Đã vào nguồn", "Đã bồi dưỡng", "Tỷ lệ BD/nguồn (%)", "Chỉ tiêu", "Tỷ lệ đạt CT (%)", "Còn thiếu", "Có thể bổ sung", "Giảm điểm (>0.5)", "Còn kỷ luật"],
+      unit_rows,
+      unit_total,
+      numeric_from=2,
+  )}
+
+  <h2>II. BẢNG THỐNG KÊ CHI TIẾT THEO KHÓA / LỚP</h2>
+  {html_table(
+      ["STT", "Đơn vị", "Khóa", "Lớp", "Tổng số HV", "Đủ ĐK", "Tỷ lệ đủ ĐK (%)", "Chưa đủ ĐK", "Đạt chưa vào nguồn", "Đã vào nguồn", "Đã bồi dưỡng", "Giảm điểm (>0.5)", "Còn kỷ luật"],
+      class_rows,
+      class_total,
+      numeric_from=4,
+  )}
+
+  <h2>III. BẢNG TỔNG HỢP CÁC ĐỢT XÉT DANH SÁCH NGUỒN TRONG NĂM HỌC</h2>
+  {html_table(
+      ["STT", "Tên đợt", "Đơn vị", "Học kỳ xét", "Ngày lập", "Số học viên", "Trạng thái duyệt", "Ngày duyệt", "Ý kiến chi ủy"],
+      list_rows,
+      numeric_from=99,
+  )}
+
+  <h2>IV. BẢNG PHÂN TÍCH NGUYÊN NHÂN CHƯA ĐỦ ĐIỀU KIỆN</h2>
+  {html_table(
+      ["STT", "Nguyên nhân chưa đạt", "Số học viên", "Tỷ lệ / tổng chưa đạt (%)"],
+      reason_rows,
+      numeric_from=2,
+  )}
+</body>
+</html>"""
+    filename = f"bao-cao-nguon-{year}-HK{semester}.xls"
     return Response(
-        "\ufeff" + output.getvalue(),
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=bao-cao-nguon.csv"},
+        "\ufeff" + doc,
+        media_type="application/vnd.ms-excel; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

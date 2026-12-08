@@ -7,7 +7,7 @@ FastAPI, SQL Server 2022, JavaScript thuần. Phạm vi thống nhất gồm **6
 | Đăng nhập – Tài khoản | Đăng nhập/đăng xuất, đổi mật khẩu, quản lý tài khoản và chọn quyền nghiệp vụ |
 | Danh mục học viên | Tìm kiếm, sắp xếp tên trước họ sau, thêm/sửa/xóa, nhập CSV, xem/cập nhật điểm |
 | Nguồn phát triển Đảng | Tiêu chí, chỉ tiêu năm học, gợi ý có lý do, lập/sửa/xóa danh sách chưa duyệt, xét duyệt, ghi nhận bồi dưỡng |
-| Báo cáo thống kê | Tổng hợp theo năm học/đơn vị, so sánh chỉ tiêu, in và xuất CSV |
+| Báo cáo thống kê | Tổng hợp theo năm học/đơn vị, so sánh chỉ tiêu, in và xuất Excel (.xls) |
 | Nhật ký | Chọn tài khoản → phiên → thao tác, kiểm tra chuỗi băm, lịch sử đăng nhập |
 | Quyền riêng tư | Giới hạn theo đơn vị/cá nhân, mã hóa kỷ luật, yêu cầu điều chỉnh có người khác duyệt |
 
@@ -64,7 +64,7 @@ Demo nhanh:
 1. `canbo1` → **Nguồn phát triển Đảng**, năm `2026-2027`, học kỳ 1: chỉ tiêu 12, trong nguồn 3, còn thiếu 9; mã `202301210` có điểm giảm hơn 0,5.
 2. Chọn **Đạt, chưa vào nguồn**, đánh dấu học viên → **Lập danh sách đã chọn** → nhập tên đợt và lưu.
 3. `chiuy1` → **Xét duyệt** danh sách: thông qua hoặc yêu cầu điều chỉnh kèm lý do. Bản thông qua bị khóa.
-4. `canbo1` ghi nhận bồi dưỡng, xem báo cáo và xuất CSV.
+4. `canbo1` ghi nhận bồi dưỡng, xem báo cáo và xuất Excel (.xls).
 5. `admin` xem nhật ký theo tài khoản/phiên; `hocvien1` gửi yêu cầu sửa lớp, `chiuy1` xét duyệt.
 
 Người và mã đều giả lập. Mã HV có 9 chữ số bắt đầu bằng `202`; demo K58–K61 dùng tiền tố 2022–2025. Đơn vị theo ví dụ người dùng: đại đội 158–161 thuộc Tiểu đoàn 1, 258–261 thuộc Tiểu đoàn 2, tương tự Tiểu đoàn 3–4; Hệ 3 có lớp DKNN. Các tên dùng minh họa, không khẳng định biên chế hiện hành.

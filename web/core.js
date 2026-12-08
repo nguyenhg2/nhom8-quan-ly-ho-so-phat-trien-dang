@@ -68,7 +68,7 @@ const navItems = [
   ["sources", "Nguồn phát triển Đảng", "◇", ["canbo", "chiuy", "tochuc"]],
   ["reports", "Báo cáo thống kê", "▥", ["canbo", "chiuy", "tochuc"]],
   ["audit", "Nhật ký", "▤", ["quantri"]],
-  ["privacy", "Quyền riêng tư", "✦", ["canbo", "chiuy", "tochuc", "hocvien"]],
+  ["privacy", "Yêu cầu điều chỉnh", "✦", ["canbo", "chiuy", "tochuc", "hocvien"]],
 ];
 
 async function api(path, options = {}) {
