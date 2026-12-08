@@ -1105,6 +1105,16 @@ def test_complete_case_and_controls(clients):
     )
     assert report["stats"]["ket_nap"] == 1
     assert report["stats"]["chinh_thuc"] == 1
+    print_url = f"/api/reports/{report['report_id']}/print"
+    printed = tochuc.get(print_url)
+    assert printed.status_code == 200
+    assert "BÁO CÁO KẾT QUẢ PHÁT TRIỂN ĐẢNG" in printed.text
+    assert "Đại đội 1" in printed.text
+    assert printed.headers["cache-control"] == "no-store"
+    assert "Chỉ tiêu" in tochuc.get(f"/api/reports/{report['report_id']}/csv").text
+    assert canbo.get(print_url).status_code == 403
+    assert hocvien.get(print_url).status_code == 403
+    assert tochuc.get("/api/reports/999999/print").status_code == 404
     correction = ok(
         post(
             hocvien,

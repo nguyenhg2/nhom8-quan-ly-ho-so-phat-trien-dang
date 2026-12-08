@@ -7,7 +7,9 @@ import hmac
 import io
 import json
 from datetime import date
+from html import escape
 from fastapi import Depends, Response
+from fastapi.responses import HTMLResponse
 from ..config import ensure_secret
 from ..repositories.database import all_rows, connect, one_row, transaction
 from ..services.workflow import add_months, audit, business_days, fail
@@ -441,19 +443,7 @@ def csv_response(filename: str, headers: list[str], records: list[list]) -> Resp
 
 @router.get("/api/reports/{identity}/csv")
 def report_csv(identity: int, user: dict = Depends(session)):
-    role(user, "tochuc")
-    with transaction() as connection:
-        cursor = connection.cursor()
-        record = one_row(
-            cursor.execute(
-                "SELECT TuNgay,DenNgay,DonVi,NoiDung FROM BAOCAOPTD WHERE Id=?",
-                identity,
-            )
-        )
-        if record:
-            audit(cursor, user, "EXPORT", "BAOCAOPTD", str(identity))
-    if not record:
-        fail("Không tìm thấy báo cáo", 404)
+    record = stored_report(identity, user, "EXPORT")
     stats = json.loads(record["NoiDung"])
     return csv_response(
         f"bao-cao-{identity}.csv",
@@ -481,6 +471,60 @@ def report_csv(identity: int, user: dict = Depends(session)):
                 stats["chinh_thuc"],
             ]
         ],
+    )
+
+
+def stored_report(identity: int, user: dict, action: str) -> dict:
+    role(user, "tochuc")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        record = one_row(
+            cursor.execute(
+                "SELECT TuNgay,DenNgay,DonVi,NoiDung,NguoiTao,NgayTao FROM BAOCAOPTD WHERE Id=?",
+                identity,
+            )
+        )
+        if record:
+            audit(cursor, user, action, "BAOCAOPTD", str(identity))
+    if not record:
+        fail("Không tìm thấy báo cáo", 404)
+    return record
+
+
+@router.get("/api/reports/{identity}/print", response_class=HTMLResponse)
+def print_report(identity: int, user: dict = Depends(session)):
+    record = stored_report(identity, user, "PRINT_DOC")
+    stats = json.loads(record["NoiDung"])
+    labels = (
+        ("chi_tieu_ket_nap", "Chỉ tiêu kết nạp"),
+        ("nguon", "Trong nguồn"),
+        ("boi_duong", "Đã bồi dưỡng"),
+        ("nop_don", "Đã nộp đơn"),
+        ("ket_nap", "Đã kết nạp"),
+        ("chinh_thuc", "Đã công nhận chính thức"),
+    )
+    rows = "".join(
+        f"<tr><th>{escape(label)}</th><td>{escape(str(stats[key]))}</td></tr>"
+        for key, label in labels
+    )
+    return HTMLResponse(
+        "<!doctype html><html lang='vi'><meta charset='utf-8'>"
+        f"<title>Báo cáo phát triển Đảng #{identity}</title>"
+        "<style>body{font:16px Arial;max-width:800px;margin:36px auto;line-height:1.5}"
+        "h1{text-align:center;font-size:22px}table{width:100%;border-collapse:collapse}"
+        "th,td{border:1px solid #bbb;padding:8px;text-align:left}th{width:65%}"
+        ".sign{text-align:right;margin-top:55px}@media print{button{display:none}}</style><body>"
+        "<h1>BÁO CÁO KẾT QUẢ PHÁT TRIỂN ĐẢNG</h1>"
+        f"<p>Đơn vị: {escape(record['DonVi'] or 'Toàn Học viện')} · "
+        f"Từ ngày: {escape(str(record['TuNgay']))} · Đến ngày: {escape(str(record['DenNgay']))}</p>"
+        f"<table>{rows}</table><p>Người lập: {escape(record['NguoiTao'])} · "
+        f"Lưu lúc: {escape(str(record['NgayTao']))}</p>"
+        "<div class='sign'>Người có thẩm quyền<br><em>(Ký, ghi rõ họ tên)</em></div>"
+        "<p><button onclick='window.print()'>In báo cáo</button></p></body></html>",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'",
+        },
     )
 
 

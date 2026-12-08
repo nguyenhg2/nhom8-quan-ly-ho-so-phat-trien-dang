@@ -772,17 +772,17 @@ async function renderReports() {
   await renderReportsCore();
   $("#content .page-actions").insertAdjacentHTML(
     "beforeend",
-    `<a class="button secondary" href="/api/exports/admitted.csv">Xuất người mới kết nạp</a><a class="button secondary" href="/api/exports/pseudonymized.csv">Xuất thống kê giả danh</a><button class="button secondary" data-action="print-report">In báo cáo</button>`,
+    `<a class="button secondary" href="/api/exports/admitted.csv">Xuất người mới kết nạp</a><a class="button secondary" href="/api/exports/pseudonymized.csv">Xuất thống kê giả danh</a>`,
   );
   const reports = await api("/api/reports");
   if (reports.length)
     $("#content").insertAdjacentHTML(
       "beforeend",
-      `<p class="small-note" style="margin-top:12px">Tải báo cáo đã lưu: ${reports
+      `<p class="small-note" style="margin-top:12px">Báo cáo đã lưu: ${reports
         .slice(0, 8)
         .map(
           (x) =>
-            `<a class="row-link" href="/api/reports/${x.Id}/csv">#${x.Id}</a>`,
+            `<a class="row-link" target="_blank" rel="noopener" href="/api/reports/${x.Id}/print">In #${x.Id}</a> · <a class="row-link" href="/api/reports/${x.Id}/csv">CSV #${x.Id}</a>`,
         )
         .join(" · ")}</p>`,
     );
