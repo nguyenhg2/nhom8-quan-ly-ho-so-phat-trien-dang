@@ -450,9 +450,14 @@ def create_report(cursor, data: dict, user: dict) -> dict:
     }.items():
         stats[name] = cursor.execute(query, *params).fetchval()
     target = cursor.execute(
-        "SELECT COALESCE(SUM(ChiTieuKetNap),0) FROM KEHOACHPTD WHERE (? IS NULL OR DonVi=?)",
+        "SELECT COALESCE(SUM(ChiTieuKetNap),0) FROM KEHOACHPTD "
+        "WHERE TrangThaiDuyet=3 AND (? IS NULL OR DonVi=?) "
+        "AND TRY_CONVERT(date,LEFT(NamHoc,4)+'-09-01')<=? "
+        "AND TRY_CONVERT(date,RIGHT(NamHoc,4)+'-08-31')>=?",
         unit,
         unit,
+        end,
+        start,
     ).fetchval()
     stats["chi_tieu_ket_nap"] = target
     cursor.execute(

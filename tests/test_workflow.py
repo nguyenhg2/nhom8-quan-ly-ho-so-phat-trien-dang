@@ -1654,6 +1654,26 @@ def test_encrypted_backup_restores(clients):
             log_path.unlink(missing_ok=True)
 
 
+def test_report_target_matches_period(clients):
+    with connect() as connection:
+        connection.cursor().executemany(
+            "INSERT KEHOACHPTD(TenKeHoach,NamHoc,DonVi,ChiTieuNguon,ChiTieuKetNap,TrangThaiDuyet,NguoiTao) "
+            "VALUES(?,?,N'Đại đội 1',0,?,?,N'test')",
+            [
+                ("Kế hoạch năm sau", "2026-2027", 9, 3),
+                ("Kế hoạch chưa duyệt", "2024-2025", 8, 0),
+            ],
+        )
+    stats = ok(
+        post(
+            clients["tochuc"],
+            "/api/actions/3.7",
+            {"TuNgay": "2024-09-01", "DenNgay": "2025-08-31", "DonVi": "Đại đội 1"},
+        )
+    )["stats"]
+    assert stats["chi_tieu_ket_nap"] == 1
+
+
 def test_demo_cases_cover_stages(clients):
     from app.repositories.demo_cases import seed_demo_cases
 
