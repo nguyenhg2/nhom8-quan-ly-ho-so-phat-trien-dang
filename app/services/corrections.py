@@ -10,6 +10,12 @@ from ..repositories.database import one_row
 from .workflow import as_vote, audit, fail, student_row, value
 
 # Table and column names are constants; no request text is used as SQL syntax.
+RESOLUTION_FIELDS = {
+    "SoNQ": ("text", 80),
+    "TongSo": ("int", 0),
+    "CoMat": ("int", 0),
+    "TanThanh": ("int", 0),
+}
 TABLES = {
     "HOCVIEN": {
         "key": "MaHV",
@@ -29,42 +35,22 @@ TABLES = {
     "NQKETNAP": {
         "key": "MaHV",
         "approver": "chiuy",
-        "fields": {
-            "SoNQ": ("text", 80),
-            "TongSo": ("int", 0),
-            "CoMat": ("int", 0),
-            "TanThanh": ("int", 0),
-        },
+        "fields": RESOLUTION_FIELDS,
     },
     "NQDANGUYKN": {
         "key": "MaHV",
         "approver": "tochuc",
-        "fields": {
-            "SoNQ": ("text", 80),
-            "TongSo": ("int", 0),
-            "CoMat": ("int", 0),
-            "TanThanh": ("int", 0),
-        },
+        "fields": RESOLUTION_FIELDS,
     },
     "NQCHINHTHUC": {
         "key": "MaHV",
         "approver": "chiuy",
-        "fields": {
-            "SoNQ": ("text", 80),
-            "TongSo": ("int", 0),
-            "CoMat": ("int", 0),
-            "TanThanh": ("int", 0),
-        },
+        "fields": RESOLUTION_FIELDS,
     },
     "NQDANGUYCT": {
         "key": "MaHV",
         "approver": "tochuc",
-        "fields": {
-            "SoNQ": ("text", 80),
-            "TongSo": ("int", 0),
-            "CoMat": ("int", 0),
-            "TanThanh": ("int", 0),
-        },
+        "fields": RESOLUTION_FIELDS,
     },
 }
 
@@ -90,7 +76,8 @@ def normalized(raw, kind: str, maximum: int):
 
 
 def target_row(cursor, table: str, key: str, student: str, lock: bool = False) -> dict:
-    spec = TABLES[table]
+    if table not in TABLES:
+        fail("Bảng điều chỉnh không được phép")
     hint = " WITH (UPDLOCK,HOLDLOCK)" if lock else ""
     if table == "DSNGUON":
         try:

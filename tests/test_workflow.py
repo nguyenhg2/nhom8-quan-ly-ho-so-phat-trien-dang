@@ -18,7 +18,7 @@ from app.main import app
 
 @pytest.fixture(scope="module")
 def clients():
-    with TestClient(app) as boot:
+    with TestClient(app):
         role_clients = {}
         for role, name in {
             "canbo": "canbo1",
