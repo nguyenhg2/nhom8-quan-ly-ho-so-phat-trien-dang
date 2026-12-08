@@ -15,6 +15,51 @@ def login(page, username):
     page.get_by_role("heading", name="Đăng nhập - Tài khoản", exact=True).wait_for()
 
 
+def check_single_student(page):
+    code = "202399943"
+    assert not page.request.get(BASE + "/api/students?q=" + code).json()
+    csrf = page.request.get(BASE + "/api/me").json()["csrf"]
+    try:
+        page.locator(".nav-link[data-page=students]").click()
+        page.locator('[data-action="student:new"]').click()
+        form = page.locator("#modal-form")
+        form.locator("[name=MaHV]").fill(code)
+        form.locator("[name=HoTen]").fill("Nguyễn Minh Phúc")
+        form.get_by_role("button", name="Lưu", exact=True).click()
+        form.wait_for(state="detached")
+        page.locator(f'[data-action="student:{code}"]').click()
+        page.get_by_role(
+            "dialog", name="Sửa thông tin của Nguyễn Minh Phúc", exact=True
+        ).wait_for()
+        assert page.locator("#modal-form [name=MaHV]").count() == 0
+        page.locator("#modal-form [name=Lop]").fill("CNTT3")
+        page.locator("#modal-form button[type=submit]").click()
+        page.locator("#modal-form").wait_for(state="detached")
+        row = page.locator("tr").filter(has_text=code)
+        assert "CNTT3" in row.inner_text()
+        messages = []
+
+        def accept(dialog):
+            messages.append(dialog.message)
+            dialog.accept()
+
+        page.once("dialog", accept)
+        page.locator(f'[data-action="delete:students:{code}"]').click()
+        page.locator(f'[data-action="student:{code}"]').wait_for(state="detached")
+        assert code in messages[0] and "Nguyễn Minh Phúc" in messages[0]
+    finally:
+        remaining = page.request.get(BASE + "/api/students?q=" + code).json()
+        if remaining:
+            assert (
+                remaining[0]["MaHV"] == code
+                and remaining[0]["HoTen"] == "Nguyễn Minh Phúc"
+            )
+            response = page.request.delete(
+                BASE + "/api/students/" + code, headers={"X-CSRF-Token": csrf}
+            )
+            assert response.status == 200, response.text()
+
+
 def check_approval(page, playwright):
     api = playwright.request.new_context(base_url=BASE)
     identity = None
@@ -156,7 +201,38 @@ def run():
                 )
                 assert "Có lỗi" not in page.locator("#content").inner_text()
             if username == "canbo1":
+                check_single_student(page)
                 page.locator(".nav-link[data-page=students]").click()
+                page.locator('[data-action="student:new"]').wait_for(state="visible")
+                page.locator('[data-action="import:students"]').wait_for(
+                    state="visible"
+                )
+                page.locator('[data-action="results:202301213"]').click()
+                ngoc = page.get_by_role(
+                    "dialog", name="Kết quả học tập · Nguyễn Thị Ngọc Anh", exact=True
+                )
+                ngoc.locator('[data-action="step:1.1:202301213"]').click()
+                page.get_by_role(
+                    "dialog",
+                    name="Cập nhật kết quả học tập, rèn luyện của Nguyễn Thị Ngọc Anh",
+                    exact=True,
+                ).wait_for()
+                assert (
+                    page.locator("#modal-form [name=MaHV]").input_value() == "202301213"
+                )
+                assert page.locator("#modal-form select[name=MaHV]").count() == 0
+                assert page.locator("#modal-form [name=MaHV]").is_hidden()
+                page.get_by_role("button", name="Hủy", exact=True).click()
+                messages = []
+
+                def cancel(dialog):
+                    messages.append(dialog.message)
+                    dialog.dismiss()
+
+                page.once("dialog", cancel)
+                ngoc.locator('[data-action^="delete:results:"]').first.click()
+                assert "Nguyễn Thị Ngọc Anh" in messages[0]
+                ngoc.get_by_role("button", name="Đóng", exact=True).click()
                 page.locator('[data-action="results:202301201"]').click()
                 results = page.get_by_role(
                     "dialog", name="Kết quả học tập · Nguyễn Minh Quân", exact=True
@@ -175,6 +251,13 @@ def run():
                 page.wait_for_function(
                     "document.querySelectorAll('dialog[open]').length===2"
                 )
+                assert (
+                    page.locator(
+                        "#modal-form select[name=MaHV], #modal-form select[name=HocKy]"
+                    ).count()
+                    == 0
+                )
+                assert page.locator("#modal-form [name=NamHoc]").is_hidden()
                 page.locator("#modal-form button[type=submit]").click()
                 page.locator("#modal-form").wait_for(state="detached")
                 assert results.is_visible()

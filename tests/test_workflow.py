@@ -397,6 +397,46 @@ def test_unit_choices_and_correction_owner(clients):
     )
 
 
+def test_result_crud_keeps_selected_subject(clients):
+    cb, cy = clients["canbo"], clients["chiuy"]
+    codes = ("202399941", "202399942")
+    for code, name in zip(codes, ("Nguyễn Minh Phúc", "Trần Minh Châu")):
+        ok(post(cb, "/api/students", dict(MaHV=code, HoTen=name)))
+    data = dict(
+        NamHoc="2028-2029", HocKy=1, DiemTB=8, XepLoaiHT="Giỏi", XepLoaiRL="Tốt"
+    )
+    assert (
+        post(
+            cb, f"/api/students/{codes[0]}/results", {**data, "MaHV": codes[1]}
+        ).status_code
+        == 409
+    )
+    for code in codes:
+        ok(post(cb, f"/api/students/{code}/results", data))
+    first = ok(cb.get(f"/api/students/{codes[0]}/results"))[0]
+    second = ok(cb.get(f"/api/students/{codes[1]}/results"))[0]
+    assert (
+        post(cb, f"/api/students/{codes[0]}/results", {**data, "DiemTB": 5}).status_code
+        == 409
+    )
+    for changed in ({"MaHV": codes[1]}, {"NamHoc": "2029-2030"}, {"HocKy": 2}):
+        assert (
+            patch(cb, f"/api/results/{first['Id']}", {**data, **changed}).status_code
+            == 409
+        )
+    assert patch(cy, f"/api/results/{first['Id']}", data).status_code == 403
+    assert post(cb, "/api/students/202201202/results", data).status_code == 403
+    ok(patch(cb, f"/api/results/{first['Id']}", {**data, "DiemTB": 9}))
+    assert ok(cb.get(f"/api/students/{codes[0]}/results"))[0]["Id"] == first["Id"]
+    assert ok(cb.get(f"/api/students/{codes[0]}/results"))[0]["DiemTB"] == 9
+    assert ok(cb.get(f"/api/students/{codes[1]}/results"))[0]["DiemTB"] == 8
+    ok(delete(cb, f"/api/results/{first['Id']}"))
+    assert len(ok(cb.get(f"/api/students/{codes[1]}/results"))) == 1
+    ok(delete(cb, f"/api/results/{second['Id']}"))
+    for code in codes:
+        ok(delete(cb, f"/api/students/{code}"))
+
+
 def test_standalone_sql_installer():
     import subprocess
     from pathlib import Path

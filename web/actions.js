@@ -213,8 +213,13 @@ async function openStep(code, extra = {}) {
     DonVi: state.user.PhamViDonVi,
     ...extra,
   };
+  const boundCode = extra.MaHV || null;
+  const editingResult = code === "1.1" && extra.Id;
   let students = ["1.1", "1.4"].includes(code)
-    ? await api("/api/students")
+    ? await api(
+        "/api/students" +
+          (boundCode ? "?q=" + encodeURIComponent(boundCode) : ""),
+      )
     : [];
   if (code === "1.4") {
     const [lists, certificates] = await Promise.all([
@@ -233,15 +238,20 @@ async function openStep(code, extra = {}) {
     if (!students.length)
       throw Error("Không có học viên trong nguồn chờ ghi nhận bồi dưỡng");
   }
+  const student = boundCode ? students.find((x) => x.MaHV === boundCode) : null;
+  if (boundCode && !student)
+    throw Error("Không tìm thấy học viên đang thao tác");
   const fields = step.fields.map((x) => {
     const item = { ...x, value: defaults[x.name] ?? "" };
     if (x.name === "MaHV") {
-      item.type = "select";
+      item.type = boundCode ? "hidden" : "select";
       item.options = students.map((x) => ({
         value: x.MaHV,
         label: `${x.HoTen} · ${x.MaHV}`,
       }));
     }
+    if (editingResult && ["NamHoc", "HocKy"].includes(x.name))
+      item.type = "hidden";
     if (x.name === "DonVi" || x.name === "DsNguonId") item.type = "hidden";
     if (x.name === "MaHVList")
       Object.assign(item, {
@@ -262,17 +272,31 @@ async function openStep(code, extra = {}) {
         )
       : null;
   const dialog = modal(
-    step.title,
+    student ? `${step.title} của ${student.HoTen}` : step.title,
     source?.TenDot || "",
     fields,
     "Lưu",
     async (values) => {
-      const result = await send("/api/actions/" + code, values);
+      const path =
+        code === "1.1"
+          ? editingResult
+            ? `/api/results/${extra.Id}`
+            : `/api/students/${boundCode || values.MaHV}/results`
+          : "/api/actions/" + code;
+      const result = await send(path, values, editingResult ? "PATCH" : "POST");
       if (code === "1.2") state.cache.sourceTab = "lists";
       if (code === "1.4") state.cache.sourceTab = "training";
       return result;
     },
   );
+  if (editingResult)
+    dialog.querySelector(".modal-body").insertAdjacentHTML(
+      "afterbegin",
+      detailList([
+        ["Năm học", extra.NamHoc],
+        ["Học kỳ", extra.HocKy],
+      ]),
+    );
   if (source) {
     dialog.querySelector(".modal-body").insertAdjacentHTML(
       "afterbegin",
@@ -333,7 +357,23 @@ async function handleAction(action) {
       "/api/change-password",
     );
   if (name === "delete") {
-    if (!confirm("Xóa bản ghi này?")) return;
+    let subject = "bản ghi này";
+    if (id === "students") {
+      const student = state.cache.students.find((x) => x.MaHV === arg);
+      if (!student) throw Error("Không tìm thấy học viên đang chọn");
+      subject = `học viên ${student.HoTen} (${student.MaHV})`;
+    } else if (id === "results") {
+      const result = state.cache.results.find((x) => String(x.Id) === arg);
+      if (!result) throw Error("Không tìm thấy kết quả đang chọn");
+      const student = state.cache.students?.find((x) => x.MaHV === result.MaHV);
+      subject = `kết quả học kỳ ${result.HocKy}, năm học ${result.NamHoc} của ${student?.HoTen || result.MaHV}`;
+    } else {
+      const record = state.cache[id === "source-lists" ? "sources" : id]?.find(
+        (x) => String(x.Id) === arg,
+      );
+      if (record) subject = record.TenDot || record.TenKeHoach || subject;
+    }
+    if (!confirm(`Xóa ${subject}?`)) return;
     const extra =
       id === "source-lists"
         ? {
@@ -350,7 +390,7 @@ async function handleAction(action) {
     const x = state.cache.students.find((x) => x.MaHV === id) || {};
     const units = can("quantri") ? await api("/api/units") : [];
     return form(
-      id === "new" ? "Thêm học viên" : "Sửa học viên",
+      id === "new" ? "Thêm học viên" : `Sửa thông tin của ${x.HoTen}`,
       [
         ...(id === "new"
           ? [field("MaHV", "Mã học viên (ví dụ 202301134)")]
@@ -379,7 +419,7 @@ async function handleAction(action) {
       "/api/candidates?year=" + encodeURIComponent(x.NamHoc),
     );
     return form(
-      "Sửa danh sách nguồn",
+      `Sửa danh sách nguồn · ${x.TenDot}`,
       [
         field(
           "MaHVList",
@@ -452,7 +492,11 @@ async function handleAction(action) {
         ),
       );
     return form(
-      isPlan ? "Kế hoạch nguồn" : "Tiêu chí xét",
+      id === "new"
+        ? isPlan
+          ? "Kế hoạch nguồn"
+          : "Tiêu chí xét"
+        : `Sửa ${isPlan ? x.TenKeHoach : x.TenDot}`,
       fields,
       "/api/" + type + (id === "new" ? "" : "/" + id),
       id === "new" ? "POST" : "PATCH",
@@ -472,7 +516,7 @@ async function handleAction(action) {
     if (x.MaHV && !students.some((s) => s.MaHV === x.MaHV))
       choices.push({ value: x.MaHV, label: x.MaHV });
     const dialog = form(
-      "Tài khoản",
+      id === "new" ? "Tạo tài khoản" : `Sửa tài khoản · ${x.TenDangNhap}`,
       [
         ...(id === "new" ? [field("TenDangNhap", "Tên đăng nhập")] : []),
         field("HoTen", "Họ tên", "text", x.HoTen),

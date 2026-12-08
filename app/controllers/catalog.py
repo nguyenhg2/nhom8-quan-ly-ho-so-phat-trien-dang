@@ -18,6 +18,8 @@ from ..services.workflow import (
     fail,
     perform,
     require_step,
+    as_int,
+    value,
     student_row,
     validate_source_candidates,
 )
@@ -72,6 +74,49 @@ def student_results(code: str, user: dict = Depends(session)):
         )
         audit(cursor, user, "VIEW_RESULTS", "HOCVIEN", code)
         return rows
+
+
+@router.post("/api/students/{code}/results")
+def add_student_result(code: str, data: dict, user: dict = Depends(csrf)):
+    with transaction() as connection:
+        cursor = connection.cursor()
+        require_step(cursor, "1.1", user)
+        student_row(cursor, code, user)
+        if "MaHV" in data and data["MaHV"] != code:
+            fail("Học viên không khớp với đối tượng đang nhập", 409)
+        year = value(data, "NamHoc")
+        semester = as_int(data, "HocKy")
+        if cursor.execute(
+            "SELECT 1 FROM KETQUAHTRL WITH (UPDLOCK,HOLDLOCK) WHERE MaHV=? AND NamHoc=? AND HocKy=?",
+            code,
+            year,
+            semester,
+        ).fetchone():
+            fail("Đã có kết quả học kỳ này. Hãy chọn Sửa ở bản ghi đã có.", 409)
+        return perform(cursor, "1.1", {**data, "MaHV": code}, user)
+
+
+@router.patch("/api/results/{identity}")
+def edit_result(identity: int, data: dict, user: dict = Depends(csrf)):
+    with transaction() as connection:
+        cursor = connection.cursor()
+        require_step(cursor, "1.1", user)
+        result = one_row(
+            cursor.execute(
+                "SELECT MaHV,NamHoc,HocKy FROM KETQUAHTRL WITH (UPDLOCK,HOLDLOCK) WHERE Id=?",
+                identity,
+            )
+        )
+        if not result:
+            fail("Không tìm thấy kết quả học tập", 404)
+        student_row(cursor, result["MaHV"], user)
+        for key in ("MaHV", "NamHoc", "HocKy"):
+            if key in data and str(data[key]).strip() != str(result[key]):
+                fail(
+                    "Không thể chuyển kết quả đang sửa sang học viên hoặc học kỳ khác",
+                    409,
+                )
+        return perform(cursor, "1.1", {**data, **result}, user)
 
 
 def submitted_codes(records: list) -> list[str]:

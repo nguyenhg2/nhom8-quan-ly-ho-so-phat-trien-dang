@@ -230,10 +230,13 @@ async function renderStudents() {
     heading(
       can("hocvien") ? "Thông tin của tôi" : "Danh mục học viên",
       can("canbo", "quantri")
-        ? button("Thêm học viên", "student:new", "primary")
+        ? button("Thêm học viên", "student:new", "primary") +
+            (can("canbo")
+              ? button("Nhập học viên từ CSV", "import:students")
+              : "")
         : "",
     ) +
-    `<form id="student-search-form" class="filter-bar"><input name="search" aria-label="Tìm học viên" value="${esc(state.cache.search || "")}" placeholder="Mã hoặc họ tên"><button class="button">Tìm kiếm</button>${can("canbo") ? button("Nhập CSV", "import:students") : ""}</form>` +
+    `<form id="student-search-form" class="filter-bar"><input name="search" aria-label="Tìm học viên" value="${esc(state.cache.search || "")}" placeholder="Mã hoặc họ tên"><button class="button">Tìm kiếm</button></form>` +
     table(
       ["Mã học viên", "Họ tên", "Ngày sinh", "Lớp", "Khóa", "Đơn vị", ""],
       rows.map((x) => [
