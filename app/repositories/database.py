@@ -93,8 +93,39 @@ def init_db() -> None:
                 "CREATE SYMMETRIC KEY HoSoAES WITH ALGORITHM = AES_256 ENCRYPTION BY CERTIFICATE HoSoCert"
             )
 
+        upgrade_508(cursor)
         if not cursor.execute("SELECT 1 FROM NGUOIDUNG").fetchone():
             run_script(cursor, ROOT / "db" / "demo_data.sql")
+
+
+def upgrade_508(cursor):
+    if cursor.execute(
+        "SELECT 1 FROM sys.check_constraints WHERE name='CK_RESULT_508'"
+    ).fetchone():
+        return
+    for table, column, constraint in (
+        ("KETQUAHTRL", "DiemChiHuy", "CK_RESULT_508"),
+        ("TIEUCHIXET", "DiemChiHuyToiThieu", "CK_CRITERIA_508"),
+    ):
+        previous = cursor.execute(
+            "SELECT name FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(?) AND parent_column_id=COLUMNPROPERTY(OBJECT_ID(?),?,'ColumnId')",
+            table,
+            table,
+            column,
+        ).fetchval()
+        if previous:
+            cursor.execute(f"ALTER TABLE {table} DROP CONSTRAINT [{previous}]")
+        cursor.execute(
+            f"ALTER TABLE {table} ADD CONSTRAINT {constraint} CHECK({column} BETWEEN 0 AND 10)"
+        )
+    cursor.execute("DISABLE TRIGGER TR_CRITERIA_LOCK ON TIEUCHIXET")
+    try:
+        cursor.execute("UPDATE KETQUAHTRL SET DiemChiHuy=ROUND(DiemChiHuy*2.5,2)")
+        cursor.execute(
+            "UPDATE TIEUCHIXET SET DiemChiHuyToiThieu=ROUND(DiemChiHuyToiThieu*2.5,2)"
+        )
+    finally:
+        cursor.execute("ENABLE TRIGGER TR_CRITERIA_LOCK ON TIEUCHIXET")
 
 
 def run_script(cursor: pyodbc.Cursor, path: Path) -> None:

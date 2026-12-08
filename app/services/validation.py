@@ -10,8 +10,8 @@ LABELS = {
     "NamHoc": "Năm học",
     "HocKy": "Học kỳ",
     "HocKyXet": "Học kỳ xét",
-    "DiemTB": "Điểm học tập",
-    "DiemChiHuy": "Điểm chỉ huy",
+    "DiemTB": "Kết quả học tập",
+    "DiemChiHuy": "Đánh giá 508",
     "XepLoaiRL": "Rèn luyện",
     "TenDot": "Tên đợt",
     "DonVi": "Đơn vị",
@@ -24,8 +24,8 @@ LABELS = {
     "SoGiay": "Số giấy chứng nhận",
     "ChiTieuNguon": "Chỉ tiêu nguồn",
     "TenKeHoach": "Tên kế hoạch",
-    "DiemToiThieu": "Điểm học tập tối thiểu",
-    "DiemChiHuyToiThieu": "Điểm chỉ huy tối thiểu",
+    "DiemToiThieu": "Kết quả học tập tối thiểu",
+    "DiemChiHuyToiThieu": "Đánh giá 508 tối thiểu",
     "XepLoaiRLToiThieu": "Rèn luyện tối thiểu",
     "LyDo": "Lý do",
     "LyDoXuLy": "Lý do xử lý",
@@ -80,7 +80,7 @@ def as_int(data, key):
     return number
 
 
-def score(data, key, required=True):
+def score(data, key, required=True, maximum=4):
     raw = value(data, key, required)
     if raw is None:
         return None
@@ -88,12 +88,12 @@ def score(data, key, required=True):
         number = Decimal(str(raw))
         if (
             not number.is_finite()
-            or not 0 <= number <= 4
+            or not 0 <= number <= maximum
             or number != number.quantize(Decimal("0.01"))
         ):
             raise ValueError
     except (InvalidOperation, ValueError, TypeError):
-        fail(f"{LABELS.get(key,key)} phải từ 0 đến 4, tối đa 2 số thập phân")
+        fail(f"{LABELS.get(key,key)} phải từ 0 đến {maximum}, tối đa 2 số thập phân")
     return float(number)
 
 
@@ -198,7 +198,7 @@ def checked_result(data):
         XepLoaiRL=training,
     )
     if "DiemChiHuy" in data:
-        result["DiemChiHuy"] = score(data, "DiemChiHuy", False)
+        result["DiemChiHuy"] = score(data, "DiemChiHuy", False, maximum=10)
     if "KyLuatDen" in data:
         result["KyLuatDen"] = as_date(data, "KyLuatDen", False)
     if "HinhThucKyLuat" in data:

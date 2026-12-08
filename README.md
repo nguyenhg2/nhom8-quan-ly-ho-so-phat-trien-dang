@@ -31,11 +31,11 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Mở http://127.0.0.1:8000. Lần đầu tạo **HTTT_NguonDang_Demo4**, khóa mã hóa và dữ liệu demo: **800 học viên, K58–K61 mỗi khóa đúng 200 người**, 4.720 kết quả học kỳ, 40 tài khoản, 17 kế hoạch đã duyệt, 34 danh sách nguồn, 17 giấy bồi dưỡng và 4 yêu cầu điều chỉnh đang chờ. Mỗi học viên có họ tên đầy đủ, ngày sinh, lớp, khóa và email giả lập. Có các trường hợp đủ điều kiện, thiếu một kỳ, một kỳ điểm thấp, chỉ huy thấp, rèn luyện chưa đạt, còn kỷ luật và điểm giảm.
+Mở http://127.0.0.1:8000. Lần đầu tạo **HTTT_NguonDang_Demo4**, khóa mã hóa và dữ liệu demo: **800 học viên, K58–K61 mỗi khóa đúng 200 người**, 4.720 kết quả học kỳ, 40 tài khoản, 17 kế hoạch đã duyệt, 34 danh sách nguồn, 17 giấy bồi dưỡng và 4 yêu cầu điều chỉnh đang chờ. Mỗi học viên có họ tên đầy đủ, ngày sinh, lớp, khóa và email giả lập. Có các trường hợp đủ điều kiện, thiếu một kỳ, một kỳ điểm thấp, đánh giá 508 thấp, rèn luyện chưa đạt, còn kỷ luật và điểm giảm.
 
 Máy chủ khác: đặt `HTTT_SQL_SERVER`, `HTTT_DB_NAME`, `HTTT_ODBC_DRIVER` trong `.env`. Kết nối dùng Windows Authentication. `.env` chứa khóa bí mật và không đưa lên Git.
 
-**Máy đã chạy bản cũ:** sửa `HTTT_DB_NAME=HTTT_NguonDang_Demo4` trong `.env` rồi khởi động lại. Bản hệ 4 dùng CSDL riêng; dữ liệu hệ 10 ở CSDL cũ được giữ nguyên. Ứng dụng không tự quy đổi hoặc ghi đè điểm cũ.
+**Máy đã chạy bản cũ:** sửa `HTTT_DB_NAME=HTTT_NguonDang_Demo4` trong `.env` rồi khởi động lại. Bản hệ 4 dùng CSDL riêng; dữ liệu hệ 10 ở CSDL cũ được giữ nguyên. Ứng dụng không tự quy đổi kết quả học tập thang 10 của CSDL cũ sang thang 4.
 
 Cài bằng SQL thay cho ứng dụng tự tạo:
 
@@ -71,11 +71,15 @@ Người và mã đều giả lập. Mã HV có 9 chữ số bắt đầu bằng
 
 ## Hỗ trợ quyết định
 
-Điểm học tập và chỉ huy dùng **hệ 4 (0–4, tối đa 2 chữ số thập phân)**. Hệ thống tự suy ra xếp loại học tập: xuất sắc từ 3,60; giỏi từ 3,20; khá từ 2,50; trung bình từ 2,00; còn lại yếu.
+**Kết quả học tập** đo trên **thang 4 (0–4)**; **Đánh giá 508** đo trên **thang 10 (0–10)**. Cả hai cho phép tối đa 2 chữ số thập phân. Hệ thống tự suy ra xếp loại học tập: xuất sắc từ 3,60; giỏi từ 3,20; khá từ 2,50; trung bình từ 2,00; còn lại yếu.
 
-Xét **đúng 3 học kỳ liên tiếp gần nhất, tính đến kỳ đã chọn**. Ví dụ xét HK1 năm 2026-2027 sử dụng HK1/2026-2027, HK2/2025-2026 và HK1/2025-2026. Phải đủ cả 3 kỳ và **từng kỳ** đều đạt ngưỡng học tập, chỉ huy, rèn luyện; thiếu kỳ nào thì không lấy kỳ cũ hơn thay thế. Tiêu chí demo là học tập ≥2,50, chỉ huy ≥2,50, rèn luyện từ Khá cho cả 3 kỳ. Loại người còn thời hạn kỷ luật. Popup đánh giá hiển thị từng kỳ và lý do chưa đạt.
+Xét **đúng 3 học kỳ liên tiếp gần nhất, tính đến kỳ đã chọn**. Ví dụ xét HK1 năm 2026-2027 sử dụng HK1/2026-2027, HK2/2025-2026 và HK1/2025-2026. Phải đủ cả 3 kỳ và **từng kỳ** đều đạt ngưỡng kết quả học tập, đánh giá 508, rèn luyện; thiếu kỳ nào thì không lấy kỳ cũ hơn thay thế. Tiêu chí demo là kết quả học tập ≥2,50/4, đánh giá 508 ≥6,25/10, rèn luyện từ Khá cho cả 3 kỳ. Loại người còn thời hạn kỷ luật. Popup đánh giá hiển thị từng kỳ và lý do chưa đạt.
 
-Điểm trung bình 3 kỳ chỉ phục vụ hiển thị/sắp xếp gợi ý, không thay thế điều kiện đạt từng kỳ. Xếp gợi ý theo trung bình học tập, điểm chỉ huy thấp nhất, rèn luyện thấp nhất và mã HV; đánh dấu giảm trên 0,5 so với kỳ liền trước. Khi thông qua nguồn, cả 3 kỳ liên quan bị khóa sửa/xóa. Kỳ đang dùng trong danh sách chờ duyệt cũng không được xóa.
+Điểm trung bình 3 kỳ chỉ phục vụ hiển thị/sắp xếp gợi ý, không thay thế điều kiện đạt từng kỳ. Xếp gợi ý theo trung bình học tập, điểm đánh giá 508 thấp nhất, rèn luyện thấp nhất và mã HV; đánh dấu giảm trên 0,5 so với kỳ liền trước. Khi thông qua nguồn, cả 3 kỳ liên quan bị khóa sửa/xóa. Kỳ đang dùng trong danh sách chờ duyệt cũng không được xóa.
+
+Trong CSV và API, cột `DiemTB` là kết quả học tập, `DiemChiHuy` là đánh giá 508. Tên cột được giữ để các tệp CSV cũ tiếp tục sử dụng; giá trị phải đúng thang mới.
+
+Khi khởi động với CSDL bản trước đang giới hạn cả hai ở thang 4, ứng dụng tự nâng riêng đánh giá 508 và ngưỡng tương ứng lên thang 10 bằng hệ số 2,5, thực hiện một lần trong giao dịch. Kết quả học tập giữ nguyên.
 
 Số có thể bổ sung là số nhỏ hơn giữa số thiếu chỉ tiêu và số đạt chưa vào nguồn. Cán bộ chọn danh sách, chi ủy quyết định. Máy chủ kiểm tra lại khi tạo, sửa và xét thông qua. Đơn vị chưa có chỉ tiêu đã duyệt hiện chỉ tiêu 0.
 

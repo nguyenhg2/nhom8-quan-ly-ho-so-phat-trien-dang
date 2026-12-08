@@ -366,8 +366,8 @@ async function handleAction(action) {
       x.TenDot,
       detailList([
         ["Năm học", x.NamHoc],
-        ["Điểm học tập tối thiểu (hệ 4)", x.DiemToiThieu],
-        ["Điểm chỉ huy tối thiểu (hệ 4)", x.DiemChiHuyToiThieu],
+        ["Kết quả học tập tối thiểu (thang 4)", x.DiemToiThieu],
+        ["Đánh giá 508 tối thiểu (thang 10)", x.DiemChiHuyToiThieu],
         ["Rèn luyện tối thiểu", x.XepLoaiRLToiThieu],
       ]),
     );
@@ -517,15 +517,15 @@ async function handleAction(action) {
       fields.push(
         field(
           "DiemToiThieu",
-          "Điểm học tập tối thiểu (hệ 4)",
+          "Kết quả học tập tối thiểu (thang 4)",
           "number",
           x.DiemToiThieu ?? 2.5,
         ),
         field(
           "DiemChiHuyToiThieu",
-          "Điểm chỉ huy tối thiểu (hệ 4)",
+          "Đánh giá 508 tối thiểu (thang 10)",
           "number",
-          x.DiemChiHuyToiThieu ?? 2.5,
+          x.DiemChiHuyToiThieu ?? 6.25,
         ),
         field(
           "XepLoaiRLToiThieu",
@@ -672,7 +672,7 @@ async function handleAction(action) {
     const sample =
       id === "students"
         ? "MaHV,HoTen,NgaySinh,Lop,KhoaHoc,Email\r\n202301134,Nguyễn Minh Anh,2004-05-20,CNTT3,K59,hv202301134@example.test\r\n"
-        : `MaHV,NamHoc,HocKy,DiemTB,XepLoaiRL,DiemChiHuy,KyLuatDen\r\n202301201,${queryYear()},${querySemester()},3.2,Tốt,3.1,\r\n`;
+        : `MaHV,NamHoc,HocKy,DiemTB,XepLoaiRL,DiemChiHuy,KyLuatDen\r\n202301201,${queryYear()},${querySemester()},3.2,Tốt,7.75,\r\n`;
     const url = URL.createObjectURL(
       new Blob(["\ufeff" + sample], { type: "text/csv;charset=utf-8" }),
     );

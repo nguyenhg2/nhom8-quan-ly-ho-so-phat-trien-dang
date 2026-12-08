@@ -25,8 +25,8 @@ def _criteria_summary(criteria: dict | None) -> str:
     if not criteria:
         return "Chưa có tiêu chí đã thông qua"
     return (
-        f"{criteria['TenDot']} (Điểm HT >= {criteria['DiemToiThieu']:.2f}; "
-        f"Điểm chỉ huy >= {criteria['DiemChiHuyToiThieu']:.2f}; "
+        f"{criteria['TenDot']} (Kết quả học tập (thang 4) >= {criteria['DiemToiThieu']:.2f}; "
+        f"Đánh giá 508 (thang 10) >= {criteria['DiemChiHuyToiThieu']:.2f}; "
         f"Rèn luyện >= {criteria['XepLoaiRLToiThieu']})"
     )
 
@@ -275,7 +275,7 @@ def checked_criteria(data: dict) -> tuple:
     name = text(data, "TenDot", 100)
     year = school_year(text(data, "NamHoc", 9))
     point = score(data, "DiemToiThieu")
-    command = score(data, "DiemChiHuyToiThieu")
+    command = score(data, "DiemChiHuyToiThieu", maximum=10)
     training = text(data, "XepLoaiRLToiThieu", 30)
     if training not in REVIEW_RANK:
         fail("Xếp loại rèn luyện không hợp lệ")

@@ -17,7 +17,14 @@ STEPS = [
             field("MaHV", "Mã học viên"),
             field("NamHoc", "Năm học", pattern=r"20\d{2}-20\d{2}", maxlength=9),
             field("HocKy", "Học kỳ", "select", options=["1", "2"]),
-            field("DiemTB", "Điểm học tập (hệ 4)", "number", min=0, max=4, step="0.01"),
+            field(
+                "DiemTB",
+                "Kết quả học tập (thang 4)",
+                "number",
+                min=0,
+                max=4,
+                step="0.01",
+            ),
             field(
                 "XepLoaiRL",
                 "Xếp loại rèn luyện",
@@ -26,11 +33,11 @@ STEPS = [
             ),
             field(
                 "DiemChiHuy",
-                "Điểm năng lực chỉ huy (hệ 4)",
+                "Đánh giá 508 (thang 10)",
                 "number",
                 False,
                 min=0,
-                max=4,
+                max=10,
                 step="0.01",
             ),
             field(

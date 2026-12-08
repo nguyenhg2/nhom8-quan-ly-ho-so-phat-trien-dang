@@ -111,12 +111,12 @@ def assess(cursor, year, user, unit=None, semester=1):
             for result in available:
                 label = f"HK{result['HocKy']} · {result['NamHoc']}"
                 if result["DiemTB"] < criteria["DiemToiThieu"]:
-                    reasons.append(label + ": điểm học tập dưới ngưỡng")
+                    reasons.append(label + ": kết quả học tập dưới ngưỡng")
                 if (
                     result["DiemChiHuy"] is None
                     or result["DiemChiHuy"] < criteria["DiemChiHuyToiThieu"]
                 ):
-                    reasons.append(label + ": điểm chỉ huy thiếu hoặc dưới ngưỡng")
+                    reasons.append(label + ": đánh giá 508 thiếu hoặc dưới ngưỡng")
                 if REVIEW_RANK.get(result["XepLoaiRL"], -1) < REVIEW_RANK.get(
                     criteria["XepLoaiRLToiThieu"], 99
                 ):
@@ -182,8 +182,8 @@ def build_report_data(cursor, year, user, unit=None, semester=1):
     reason_counts = {
         "Chưa có tiêu chí đã thông qua": 0,
         "Chưa đủ 3 học kỳ gần nhất": 0,
-        "Điểm học tập dưới ngưỡng": 0,
-        "Điểm chỉ huy thiếu hoặc dưới ngưỡng": 0,
+        "Kết quả học tập dưới ngưỡng": 0,
+        "Đánh giá 508 thiếu hoặc dưới ngưỡng": 0,
         "Xếp loại rèn luyện dưới ngưỡng": 0,
         "Còn thời hạn kỷ luật": 0,
     }
@@ -237,13 +237,13 @@ def build_report_data(cursor, year, user, unit=None, semester=1):
                 reason_counts["Chưa đủ 3 học kỳ gần nhất"] += 1
             if criteria:
                 if any(x["DiemTB"] < criteria["DiemToiThieu"] for x in available):
-                    reason_counts["Điểm học tập dưới ngưỡng"] += 1
+                    reason_counts["Kết quả học tập dưới ngưỡng"] += 1
                 if any(
                     x["DiemChiHuy"] is None
                     or x["DiemChiHuy"] < criteria["DiemChiHuyToiThieu"]
                     for x in available
                 ):
-                    reason_counts["Điểm chỉ huy thiếu hoặc dưới ngưỡng"] += 1
+                    reason_counts["Đánh giá 508 thiếu hoặc dưới ngưỡng"] += 1
                 if any(
                     REVIEW_RANK.get(x["XepLoaiRL"], -1)
                     < REVIEW_RANK.get(criteria["XepLoaiRLToiThieu"], 99)

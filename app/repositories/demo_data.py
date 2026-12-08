@@ -168,14 +168,14 @@ def demo_rows():
                     if index < len(PROFILES)
                     else round(2.75 + ((index * 17 + year + semester) % 100) / 100, 2)
                 )
-                command = round(2.7 + (index % 10) / 10, 2)
+                command = round(6.75 + (index % 10) / 4, 2)
                 training = "Xuất sắc" if index % 7 == 0 else "Tốt"
                 if case == 3 and period == recent[1]:
                     point = 2.2
                 if case == 5 and period == recent[2]:
                     training = "Trung bình"
                 if case == 6 and period == recent[1]:
-                    command = 2.0
+                    command = 5.0
                 if case == 8:
                     if period == recent[0]:
                         point = 2.9

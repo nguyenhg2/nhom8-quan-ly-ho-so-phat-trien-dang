@@ -292,6 +292,22 @@ def run():
                 assert page.locator("#modal-form [name=MaHV]").is_hidden()
                 point = page.locator("#modal-form [name=DiemTB]")
                 assert point.get_attribute("max") == "4"
+                assert (
+                    point.locator("..")
+                    .inner_text()
+                    .startswith("Kết quả học tập (thang 4)")
+                )
+                review = page.locator("#modal-form [name=DiemChiHuy]")
+                assert (
+                    review.locator("..")
+                    .inner_text()
+                    .startswith("Đánh giá 508 (thang 10)")
+                )
+                assert review.get_attribute("max") == "10"
+                review.fill("7.75")
+                assert review.evaluate("(x)=>x.validity.valid")
+                review.fill("10.01")
+                assert not review.evaluate("(x)=>x.validity.valid")
                 point.fill("4.01")
                 assert not point.evaluate("(x)=>x.validity.valid")
                 assert page.locator("#modal-form [name=XepLoaiHT]").count() == 0

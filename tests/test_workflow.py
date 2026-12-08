@@ -90,7 +90,7 @@ def test_demo_roster_has_all_courses_and_history(clients):
         assert cursor.execute("SELECT COUNT(*) FROM DSNGUON").fetchval() == 34
         assert (
             cursor.execute(
-                "SELECT COUNT(*) FROM KETQUAHTRL WHERE DiemTB NOT BETWEEN 0 AND 4 OR DiemChiHuy NOT BETWEEN 0 AND 4"
+                "SELECT COUNT(*) FROM KETQUAHTRL WHERE DiemTB NOT BETWEEN 0 AND 4 OR DiemChiHuy NOT BETWEEN 0 AND 10"
             ).fetchval()
             == 0
         )
@@ -600,7 +600,7 @@ def test_student_input_matches_csv_validation(clients, changed):
         {"DiemTB": "Infinity"},
         {"DiemTB": True},
         {"DiemTB": 3.141},
-        {"DiemChiHuy": 4.1},
+        {"DiemChiHuy": 10.01},
         {"DiemChiHuy": "NaN"},
         {"XepLoaiHT": "Xuất sắc"},
         {"XepLoaiRL": "Sai"},
@@ -674,7 +674,7 @@ def test_three_latest_semesters_and_approval_locks(clients):
                 NamHoc=year,
                 HocKy=semester,
                 DiemTB=4,
-                DiemChiHuy=3.5,
+                DiemChiHuy=8.75,
                 XepLoaiRL="Tốt",
                 **extra,
             ),
@@ -710,7 +710,7 @@ def test_three_latest_semesters_and_approval_locks(clients):
                 NamHoc="2025-2026",
                 HocKy=2,
                 DiemTB=2.4,
-                DiemChiHuy=3.5,
+                DiemChiHuy=8.75,
                 XepLoaiRL="Tốt",
             ),
         )
@@ -727,11 +727,11 @@ def test_three_latest_semesters_and_approval_locks(clients):
         for x in ok(cb.get(f"/api/students/{code}/results"))
         if x["NamHoc"] == "2025-2026" and x["HocKy"] == 2
     )
-    valid = dict(DiemTB=2.5, DiemChiHuy=2.5, XepLoaiRL="Khá")
+    valid = dict(DiemTB=2.5, DiemChiHuy=6.25, XepLoaiRL="Khá")
     ok(patch(cb, f"/api/results/{middle['Id']}", valid))
     assert candidate()["eligible"] and not candidate(2)["eligible"]
     for invalid in (
-        {"DiemChiHuy": 2.4},
+        {"DiemChiHuy": 6.24},
         {"XepLoaiRL": "Trung bình"},
         {"DiemChiHuy": None},
     ):
@@ -859,3 +859,137 @@ def test_account_keeps_password_exactly_as_entered(clients):
             ).status_code
             == 401
         )
+
+
+@pytest.mark.parametrize("point", [0, 4.1, 7.75, 10])
+def test_508_uses_ten_point_scale_for_form_and_csv(clients, point):
+    cb = clients["canbo"]
+    code = "202399953"
+    if not ok(cb.get("/api/students", params={"q": code})):
+        ok(
+            post(
+                cb,
+                "/api/students",
+                dict(
+                    MaHV=code,
+                    HoTen="Trần Hoàng Minh",
+                    NgaySinh="2004-02-12",
+                    Lop="CNTT3",
+                    KhoaHoc="K59",
+                ),
+            )
+        )
+    data = dict(
+        MaHV=code,
+        NamHoc="2026-2027",
+        HocKy=1,
+        DiemTB=3.2,
+        DiemChiHuy=point,
+        XepLoaiRL="Tốt",
+    )
+    saved = ok(post(cb, "/api/results/bulk", {"rows": [data]}))
+    assert saved["saved"] == 1 and not saved["errors"]
+    record = ok(cb.get(f"/api/students/{code}/results"))[0]
+    assert record["DiemChiHuy"] == point and record["DiemTB"] == 3.2
+    ok(delete(cb, f"/api/results/{record['Id']}"))
+    ok(post(cb, f"/api/students/{code}/results", data))
+    record = ok(cb.get(f"/api/students/{code}/results"))[0]
+    assert record["DiemChiHuy"] == point
+    ok(delete(cb, f"/api/results/{record['Id']}"))
+    tc = clients["tochuc"]
+    criterion = dict(
+        TenDot="Thang đánh giá 508",
+        NamHoc="2028-2029",
+        DiemToiThieu=2.5,
+        DiemChiHuyToiThieu=point,
+        XepLoaiRLToiThieu="Khá",
+    )
+    identity = ok(post(tc, "/api/criteria", criterion))["id"]
+    assert (
+        next(x for x in ok(tc.get("/api/criteria")) if x["Id"] == identity)[
+            "DiemChiHuyToiThieu"
+        ]
+        == point
+    )
+    assert (
+        post(
+            tc,
+            "/api/criteria",
+            {**criterion, "TenDot": "Vượt thang 508", "DiemChiHuyToiThieu": 10.01},
+        ).status_code
+        == 400
+    )
+    ok(delete(tc, f"/api/criteria/{identity}"))
+
+
+def test_upgrade_508_keeps_academic_results_and_runs_once():
+    from pathlib import Path
+    from app.repositories.database import run_script, upgrade_508
+
+    database = "HTTT_508_Test_" + uuid.uuid4().hex[:12]
+    try:
+        with connect("master", autocommit=True) as connection:
+            connection.cursor().execute(f"CREATE DATABASE [{database}]")
+        with connect(database) as connection:
+            cursor = connection.cursor()
+            run_script(cursor, Path("db/schema.sql"))
+            cursor.execute("ALTER TABLE KETQUAHTRL DROP CONSTRAINT CK_RESULT_508")
+            cursor.execute(
+                "ALTER TABLE KETQUAHTRL ADD CHECK(DiemChiHuy BETWEEN 0 AND 4)"
+            )
+            cursor.execute("ALTER TABLE TIEUCHIXET DROP CONSTRAINT CK_CRITERIA_508")
+            cursor.execute(
+                "ALTER TABLE TIEUCHIXET ADD CHECK(DiemChiHuyToiThieu BETWEEN 0 AND 4)"
+            )
+            cursor.execute(
+                "INSERT HOCVIEN(MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc) VALUES('202399954',N'Nguyễn Hoàng Minh','2004-02-12',N'Đại đội 159, Tiểu đoàn 1','CNTT3','K59')"
+            )
+            cursor.execute(
+                "INSERT KETQUAHTRL(MaHV,NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,DiemChiHuy) VALUES('202399954','2026-2027',1,3.2,N'Giỏi',N'Tốt',3.1)"
+            )
+            cursor.execute(
+                "INSERT TIEUCHIXET(TenDot,NamHoc,DiemToiThieu,DiemChiHuyToiThieu,XepLoaiRLToiThieu,TrangThaiDuyet,NguoiTao) VALUES(N'Xét nguồn','2026-2027',2.5,2.5,N'Khá',3,'tochuc1')"
+            )
+            upgrade_508(cursor)
+            upgrade_508(cursor)
+            assert tuple(
+                map(
+                    float,
+                    cursor.execute(
+                        "SELECT DiemTB,DiemChiHuy FROM KETQUAHTRL"
+                    ).fetchone(),
+                )
+            ) == (3.2, 7.75)
+            assert tuple(
+                map(
+                    float,
+                    cursor.execute(
+                        "SELECT DiemToiThieu,DiemChiHuyToiThieu FROM TIEUCHIXET"
+                    ).fetchone(),
+                )
+            ) == (2.5, 6.25)
+            assert not cursor.execute(
+                "SELECT is_disabled FROM sys.triggers WHERE name='TR_CRITERIA_LOCK'"
+            ).fetchval()
+            connection.commit()
+    finally:
+        with connect("master", autocommit=True) as connection:
+            if connection.cursor().execute("SELECT DB_ID(?)", database).fetchval():
+                connection.cursor().execute(
+                    f"ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"
+                )
+                connection.cursor().execute(f"DROP DATABASE [{database}]")
+
+
+def test_report_and_excel_use_both_score_scales(clients):
+    tc = clients["tochuc"]
+    data = ok(tc.get("/api/reports/detail?year=2026-2027"))
+    assert any(
+        x["LyDo"] == "Đánh giá 508 thiếu hoặc dưới ngưỡng" and x["SoHocVien"] > 0
+        for x in data["failure_reasons"]
+    )
+    export = tc.get("/api/reports/export-excel?year=2026-2027")
+    assert export.status_code == 200
+    assert "Kết quả học tập (thang 4)" in export.text
+    assert "Đánh giá 508 (thang 10)" in export.text
+    assert "chỉ huy" not in export.text.lower()

@@ -126,8 +126,8 @@ def build_seed() -> str:
                 "NguoiTao",
             ),
             [
-                ("Rà soát nguồn học kỳ I", "2026-2027", 2.5, 2.5, "Khá", 3, "tochuc1"),
-                ("Tiêu chí dự kiến 2027", "2027-2028", 2.8, 2.5, "Tốt", 0, "tochuc1"),
+                ("Rà soát nguồn học kỳ I", "2026-2027", 2.5, 6.25, "Khá", 3, "tochuc1"),
+                ("Tiêu chí dự kiến 2027", "2027-2028", 2.8, 6.25, "Tốt", 0, "tochuc1"),
             ],
         ),
         insert(
@@ -155,7 +155,7 @@ def build_seed() -> str:
             len(rows) == 3
             and student[0] not in active
             and all(
-                x[3] >= 2.5 and x[6] >= 2.5 and x[5] in ("Khá", "Tốt", "Xuất sắc")
+                x[3] >= 2.5 and x[6] >= 6.25 and x[5] in ("Khá", "Tốt", "Xuất sắc")
                 for x in rows
             )
         ):

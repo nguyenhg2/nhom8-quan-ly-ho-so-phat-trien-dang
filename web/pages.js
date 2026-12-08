@@ -103,9 +103,9 @@ const inputLimits = {
   TenKeHoach: { maxlength: 100 },
   NamHoc: { pattern: "20[0-9]{2}-20[0-9]{2}", maxlength: 9 },
   DiemTB: { min: 0, max: 4, step: 0.01 },
-  DiemChiHuy: { min: 0, max: 4, step: 0.01 },
+  DiemChiHuy: { min: 0, max: 10, step: 0.01 },
   DiemToiThieu: { min: 0, max: 4, step: 0.01 },
-  DiemChiHuyToiThieu: { min: 0, max: 4, step: 0.01 },
+  DiemChiHuyToiThieu: { min: 0, max: 10, step: 0.01 },
   ChiTieuNguon: { min: 0, max: 2147483647, step: 1 },
   SoGiay: { maxlength: 80 },
   HinhThucKyLuat: { maxlength: 300 },
@@ -146,8 +146,8 @@ function showCandidate(code) {
       ["Mã học viên", x.MaHV],
       ["Đơn vị", x.DonVi],
       ["Lớp", x.Lop],
-      ["Trung bình 3 kỳ (hệ 4)", x.DiemTB],
-      ["Điểm chỉ huy thấp nhất (hệ 4)", x.DiemChiHuy],
+      ["Kết quả học tập TB 3 kỳ (thang 4)", x.DiemTB],
+      ["Đánh giá 508 thấp nhất (thang 10)", x.DiemChiHuy],
       ["Rèn luyện", x.XepLoaiRL],
       ["Đánh giá", x.LyDo],
       ["Số kỳ có kết quả", `${x.SoHocKy}/3`],
@@ -162,8 +162,8 @@ function showCandidate(code) {
         [
           "Năm học",
           "Học kỳ",
-          "Điểm học tập / 4",
-          "Điểm chỉ huy / 4",
+          "Kết quả học tập (thang 4)",
+          "Đánh giá 508 (thang 10)",
           "Rèn luyện",
         ],
         x.HocKyXet.map((term) => [
@@ -352,7 +352,15 @@ async function showResults(code, existing = null) {
   const content =
     (canStep("1.1") ? button("Nhập kết quả", `step:1.1:${code}`) : "") +
     table(
-      ["Năm học", "Kỳ", "Điểm / 4", "Chỉ huy / 4", "Học tập", "Rèn luyện", ""],
+      [
+        "Năm học",
+        "Kỳ",
+        "Kết quả học tập (thang 4)",
+        "Đánh giá 508 (thang 10)",
+        "Xếp loại học tập",
+        "Rèn luyện",
+        "",
+      ],
       rows.map((x) => [
         esc(x.NamHoc),
         x.HocKy,
@@ -454,7 +462,15 @@ async function renderSources() {
     '</section><section id="source-settings" role="tabpanel" aria-labelledby="tab-settings" hidden><h2>Tiêu chí xét</h2>' +
     (can("tochuc") ? button("Thêm tiêu chí", "criteria:new") : "") +
     table(
-      ["Tên đợt", "Năm học", "Điểm", "Chỉ huy", "Rèn luyện", "Trạng thái", ""],
+      [
+        "Tên đợt",
+        "Năm học",
+        "Kết quả học tập (thang 4)",
+        "Đánh giá 508 (thang 10)",
+        "Rèn luyện",
+        "Trạng thái",
+        "",
+      ],
       criteria.map((x) => [
         esc(x.TenDot),
         esc(x.NamHoc),
@@ -537,7 +553,15 @@ function fillCandidates(filter = state.cache.candidateFilter || "all") {
       ),
   );
   $("#candidate-table").innerHTML = pagedTable(
-    ["Chọn", "Mã", "Họ tên", "Đơn vị", "TB 3 kỳ / 4", "Đánh giá", ""],
+    [
+      "Chọn",
+      "Mã",
+      "Họ tên",
+      "Đơn vị",
+      "Kết quả học tập TB 3 kỳ (thang 4)",
+      "Đánh giá",
+      "",
+    ],
     rows.map((x) => [
       canStep("1.2") && x.eligible && !x.TrongNguon
         ? `<input type="checkbox" data-candidate value="${esc(x.MaHV)}" ${state.cache.selectedCandidates.has(x.MaHV) ? "checked" : ""} aria-label="Chọn ${esc(x.MaHV)}">`
@@ -556,7 +580,7 @@ async function renderReports() {
   const data = await api("/api/reports/detail?" + periodQuery());
   const pct = (v) => `${Number(v || 0).toFixed(1)}%`;
   const criteriaText = data.criteria
-    ? `${data.criteria.TenDot} (HT ≥ ${Number(data.criteria.DiemToiThieu).toFixed(2)} · Chỉ huy ≥ ${Number(data.criteria.DiemChiHuyToiThieu).toFixed(2)} · RL ≥ ${data.criteria.XepLoaiRLToiThieu})`
+    ? `${data.criteria.TenDot} (Kết quả học tập (thang 4) ≥ ${Number(data.criteria.DiemToiThieu).toFixed(2)} · Đánh giá 508 (thang 10) ≥ ${Number(data.criteria.DiemChiHuyToiThieu).toFixed(2)} · RL ≥ ${data.criteria.XepLoaiRLToiThieu})`
     : "Chưa có tiêu chí đã thông qua";
   const periodsText = data.periods
     .map((p) => `HK${p.HocKy} ${p.NamHoc}`)
