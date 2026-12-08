@@ -14,6 +14,17 @@ py -3.13 -m venv .venv
 
 Mở `http://127.0.0.1:8000`. Lần chạy đầu tạo CSDL `HTTT_PhatTrienDang_Nhom8`, chạy các migration, tạo khóa mã hóa và dữ liệu mẫu. Nếu SQL Server ở máy khác, đặt `HTTT_SQL_SERVER` trong `.env`; cũng có thể đặt `HTTT_DB_NAME` và `HTTT_ODBC_DRIVER`. Kết nối dùng Windows Integrated Authentication. `.env` chứa khóa bí mật được tạo tự động; cần giữ riêng tư và sao lưu an toàn cùng CSDL. Không dùng tài khoản quản trị SQL Server cho triển khai thật.
 
+### Cài CSDL trực tiếp bằng tệp SQL
+
+Tệp [db/install_demo.sql](db/install_demo.sql) là bản xuất **đầy đủ để cài demo độc lập**, gồm 44 bảng, khóa và ràng buộc, view, trigger, 11 migration đã ghi nhận cùng 18 học viên, 6 đảng viên, 5 tài khoản, 23 quyền và kết quả học tập. Dữ liệu trong tệp đều giả lập. Trên máy khác, cài SQL Server và `sqlcmd`, đăng nhập Windows bằng tài khoản được phép tạo CSDL, rồi từ thư mục dự án chạy:
+
+```powershell
+sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_PhatTrienDang_Nhom8 -i db\install_demo.sql
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Đổi `-S .` thành tên máy chủ SQL Server nếu cần; đặt `HTTT_SQL_SERVER` tương ứng trong `.env`. Muốn dùng tên CSDL khác, đổi `DatabaseName` trong lệnh và đặt `HTTT_DB_NAME` cùng giá trị. Bộ cài sẽ dừng nếu CSDL đã tồn tại, tránh ghi đè dữ liệu. Sau khi cài bằng SQL, ứng dụng nhận diện dữ liệu và migration đã có, không nhập lại bản mẫu từ Python. Tài khoản đăng nhập được liệt kê bên dưới, mật khẩu `Demo@12345`. Để tái xuất tệp sau khi thêm migration, chạy `.\.venv\Scripts\python.exe -m scripts.export_demo_sql` và đưa tệp SQL mới lên GitHub.
+
 Để thêm bốn hồ sơ giả lập ở các giai đoạn nguồn, thẩm tra, dự bị và chính thức, chạy một lần sau khi ứng dụng khởi tạo CSDL:
 
 ```powershell
