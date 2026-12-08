@@ -512,6 +512,17 @@ function simpleForm(title, fields, path, method = "POST", after) {
 async function handleAction(action) {
   const [name, arg, arg2] = action.split(":");
   if (name === "step") return openStep(arg, arg2 ? { DsNguonId: arg2 } : {});
+  if (name === "edit-result") {
+    const result = state.cache.case?.results.find((x) => String(x.Id) === arg);
+    if (!result) throw new Error("Không tìm thấy kết quả; hãy tải lại hồ sơ");
+    return openStep("1.1", { MaHV: state.selectedCase, ...result });
+  }
+  if (name === "delete-result") {
+    if (!confirm("Xóa kết quả học tập chưa dùng trong danh sách nguồn?")) return;
+    await api(`/api/results/${arg}`, { method: "DELETE" });
+    notify("Đã xóa kết quả");
+    return renderPage();
+  }
   if (name === "goto-workflow") return navigate("workflow");
   if (name === "new-student")
     return simpleForm(

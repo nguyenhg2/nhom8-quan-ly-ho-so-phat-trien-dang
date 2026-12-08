@@ -404,6 +404,38 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
     return {"saved": len(prepared), "errors": errors}
 
 
+@router.delete("/api/results/{identity}")
+def delete_result(identity: int, user: dict = Depends(csrf)):
+    role(user, "canbo")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        result = one_row(
+            cursor.execute(
+                "SELECT k.MaHV,k.NamHoc,h.DonVi FROM KETQUAHTRL k WITH (UPDLOCK) "
+                "JOIN HOCVIEN h ON h.MaHV=k.MaHV WHERE k.Id=?",
+                identity,
+            )
+        )
+        if not result or result["DonVi"] != user["PhamViDonVi"]:
+            fail("Không tìm thấy kết quả trong đơn vị", 404)
+        if (
+            cursor.execute(
+                "SELECT 1 FROM CT_DSNGUON c JOIN DSNGUON d ON d.Id=c.DsNguonId "
+                "WHERE c.MaHV=? AND d.NamHoc=?",
+                result["MaHV"],
+                result["NamHoc"],
+            ).fetchone()
+            or cursor.execute(
+                "SELECT 1 FROM YEUCAUDIEUCHINH WHERE BangKetQua=N'KETQUAHTRL' AND KhoaKetQua=?",
+                identity,
+            ).fetchone()
+        ):
+            fail("Kết quả đã dùng trong danh sách nguồn hoặc yêu cầu thu thập", 409)
+        cursor.execute("DELETE KETQUAHTRL WHERE Id=?", identity)
+        audit(cursor, user, "DELETE", "KETQUAHTRL", str(identity), result["MaHV"])
+    return {"ok": True}
+
+
 @router.get("/api/source-lists")
 def source_lists(user: dict = Depends(session)):
     role(user, "canbo", "chiuy", "tochuc")

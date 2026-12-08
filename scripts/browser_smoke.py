@@ -75,6 +75,10 @@ def run():
         page.get_by_role("heading", name="Chi tiết hồ sơ").wait_for()
         assert page.get_by_role("button", name="In hồ sơ").is_visible()
         assert "HV000001" in page.locator("#content").inner_text()
+        page.locator('[data-action^="edit-result:"]').first.click()
+        assert page.locator("#modal-form [name=MaHV]").input_value() == "HV000001"
+        assert page.locator("#modal-form [name=DiemTB]").input_value()
+        page.get_by_role("button", name="Hủy").click()
         page.locator(".nav-link[data-page=workflow]").click()
         page.get_by_role("heading", name="Nghiệp vụ hồ sơ").wait_for()
         page.get_by_role("button", name="Mở").first.click()

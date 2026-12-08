@@ -96,6 +96,39 @@ def test_complete_case_and_controls(clients):
     assert delete(canbo, f"/api/students/{target}").status_code == 409
     ok(
         post(
+            canbo,
+            "/api/students",
+            {"MaHV": "HVRESULT001", "HoTen": "Học viên điểm thử"},
+        )
+    )
+    ok(
+        post(
+            canbo,
+            "/api/actions/1.1",
+            {
+                "MaHV": "HVRESULT001",
+                "NamHoc": "2024-2025",
+                "HocKy": 1,
+                "DiemTB": 8,
+                "XepLoaiHT": "Giỏi",
+                "XepLoaiRL": "Tốt",
+            },
+        )
+    )
+    result_id = ok(canbo.get("/api/cases/HVRESULT001"))["results"][0]["Id"]
+    assert delete(chiuy, f"/api/results/{result_id}").status_code == 403
+    with connect() as connection:
+        outside_result = (
+            connection.cursor()
+            .execute("SELECT TOP 1 Id FROM KETQUAHTRL WHERE MaHV=N'HV000002'")
+            .fetchval()
+        )
+    assert delete(canbo, f"/api/results/{outside_result}").status_code == 404
+    ok(delete(canbo, f"/api/results/{result_id}"))
+    assert delete(canbo, f"/api/results/{result_id}").status_code == 404
+    ok(delete(canbo, "/api/students/HVRESULT001"))
+    ok(
+        post(
             chiuy,
             "/api/members",
             {
@@ -348,6 +381,12 @@ def test_complete_case_and_controls(clients):
         == 409
     )
     ok(post(chiuy, "/api/actions/1.3", {"DsNguonId": source, "KetQua": "Thông qua"}))
+    used_result = next(
+        x
+        for x in ok(canbo.get(f"/api/cases/{target}"))["results"]
+        if x["NamHoc"] == "2024-2025"
+    )
+    assert delete(canbo, f"/api/results/{used_result['Id']}").status_code == 409
     missing_alert = next(
         item
         for item in ok(tochuc.get("/api/alerts"))
