@@ -48,8 +48,22 @@ FILE_TABLES = {table for table, fields in CASE_FIELDS.items() if "TepDinhKem" in
 
 
 @router.get("/api/cases")
-def cases(q: str = "", user: dict = Depends(session)):
+def cases(
+    q: str = "",
+    sort: str = "MaHV",
+    direction: str = "asc",
+    user: dict = Depends(session),
+):
     role(user, "canbo", "chiuy", "tochuc", "hocvien")
+    columns = {
+        "MaHV": "v.MaHV",
+        "HoTen": "v.HoTen",
+        "DonVi": "v.DonVi",
+        "Lop": "v.Lop",
+        "TienTrinh": "CASE WHEN k.MaHV IS NULL THEN v.TienTrinh ELSE N'Không kết nạp' END",
+    }
+    if sort not in columns or direction not in ("asc", "desc"):
+        fail("Tiêu chí sắp xếp không hợp lệ")
     query = (
         "SELECT TOP 200 v.MaHV,v.HoTen,v.DonVi,v.Lop,"
         "CASE WHEN k.MaHV IS NULL THEN v.TienTrinh ELSE N'Không kết nạp' END AS TienTrinh "
@@ -63,7 +77,9 @@ def cases(q: str = "", user: dict = Depends(session)):
     if user["MaNhom"] == "hocvien":
         query += " AND v.MaHV=?"
         params.append(user["MaHV"])
-    query += " ORDER BY v.MaHV"
+    query += f" ORDER BY {columns[sort]} {direction.upper()}"
+    if sort != "MaHV":
+        query += ", v.MaHV"
     with connect() as connection:
         return all_rows(connection.cursor().execute(query, *params))
 

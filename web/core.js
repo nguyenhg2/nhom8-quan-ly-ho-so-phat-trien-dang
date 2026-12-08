@@ -27,9 +27,14 @@ const ageText = (birth) => {
   if (!birth) return "—";
   const [year, month, day] = birth.slice(0, 10).split("-").map(Number);
   const today = new Date();
-  return today.getFullYear() - year -
+  return (
+    today.getFullYear() -
+    year -
     (today.getMonth() + 1 < month ||
-    (today.getMonth() + 1 === month && today.getDate() < day) ? 1 : 0);
+    (today.getMonth() + 1 === month && today.getDate() < day)
+      ? 1
+      : 0)
+  );
 };
 const dateTimeText = (value) =>
   value
@@ -343,8 +348,10 @@ function pill(value) {
     type = "red";
   return `<span class="pill ${type}">${esc(value)}</span>`;
 }
-function table(headers, rows) {
-  return `<div class="card table-card"><div class="table-wrap"><table class="data-table"><thead><tr>${headers.map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${headers.length}"><div class="empty">Chưa có dữ liệu phù hợp.</div></td></tr>`}</tbody></table></div></div>`;
+function table(headers, rows, options = {}) {
+  const searchable = options.search !== false && rows.length > 0;
+  const sortable = options.sort !== false && rows.length > 0;
+  return `<div class="card table-card">${searchable ? `<div class="table-tools"><input class="search-input" data-table-search aria-label="Tìm trong bảng" placeholder="Tìm trong bảng (${rows.length} dòng)"><span class="small-note" data-table-count>${rows.length} dòng đang hiển thị</span></div>` : ""}<div class="table-wrap"><table class="data-table"><thead><tr>${headers.map((label, index) => `<th>${sortable && label ? `<button type="button" class="table-sort" data-table-sort="${index}" aria-label="Sắp xếp theo ${esc(label)}">${esc(label)} <span aria-hidden="true">↕</span></button>` : esc(label)}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.map((row, index) => `<tr data-table-row="${index}">${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("") : `<tr data-table-empty><td colspan="${headers.length}"><div class="empty">Chưa có dữ liệu phù hợp.</div></td></tr>`}</tbody></table></div></div>`;
 }
 function button(label, action, cls = "secondary") {
   return `<button type="button" class="button ${cls}" data-action="${esc(action)}">${esc(label)}</button>`;

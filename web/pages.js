@@ -186,8 +186,18 @@ async function renderCases() {
       "Hồ sơ học viên",
       "Tra cứu trạng thái và mở từng hồ sơ để xem các bước đã ghi nhận.",
     ) +
-    `<div class="filter-bar"><input id="case-search" class="search-input" placeholder="Tìm theo mã hoặc họ tên" aria-label="Tìm hồ sơ"></div><div id="case-table"></div>`;
+    directoryControls("case", "Tìm theo mã hoặc họ tên", [
+      ["MaHV", "Mã học viên"],
+      ["HoTen", "Họ tên"],
+      ["DonVi", "Đơn vị"],
+      ["Lop", "Lớp"],
+      ["TienTrinh", "Tiến trình"],
+    ]) +
+    `<div id="case-table"></div>`;
   fillCaseTable(rows);
+}
+function directoryControls(name, placeholder, fields) {
+  return `<div class="filter-bar"><input id="${name}-search" class="search-input" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"><select id="${name}-sort" aria-label="Tiêu chí sắp xếp">${fields.map(([key, label]) => `<option value="${esc(key)}">Sắp xếp: ${esc(label)}</option>`).join("")}</select><select id="${name}-direction" aria-label="Thứ tự sắp xếp"><option value="asc">Tăng dần</option><option value="desc">Giảm dần</option></select></div>`;
 }
 function fillCaseTable(rows) {
   $("#case-table").innerHTML = table(
@@ -200,6 +210,7 @@ function fillCaseTable(rows) {
       pill(r.TienTrinh),
       `<button class="button small" data-case="${esc(r.MaHV)}">Xem hồ sơ</button>`,
     ]),
+    { search: false, sort: false },
   );
 }
 
@@ -305,7 +316,16 @@ async function renderStudents() {
             button("Nhập kết quả CSV", "bulk-results")
         : "",
     ) +
-    `<div class="filter-bar"><input id="student-search" class="search-input" placeholder="Tìm theo mã hoặc họ tên" aria-label="Tìm học viên"></div><div id="students-table"></div>`;
+    directoryControls("student", "Tìm theo mã hoặc họ tên", [
+      ["MaHV", "Mã học viên"],
+      ["HoTen", "Họ tên"],
+      ["NgaySinh", "Ngày sinh"],
+      ["DonVi", "Đơn vị"],
+      ["Lop", "Lớp"],
+      ["KhoaHoc", "Khóa"],
+      ["TrangThai", "Trạng thái"],
+    ]) +
+    `<div id="students-table"></div>`;
   fillStudentTable(rows);
 }
 function fillStudentTable(rows) {
@@ -324,6 +344,7 @@ function fillStudentTable(rows) {
           button("Xóa", `delete-student:${x.MaHV}`)
         : "",
     ]),
+    { search: false, sort: false },
   );
 }
 
@@ -338,20 +359,32 @@ async function renderMembers() {
         ? button("Thêm đảng viên", "new-member", "primary")
         : "",
     ) +
-    table(
-      ["Mã đảng viên", "Họ tên", "Đơn vị", "Trạng thái", "Ngày chính thức", ""],
-      rows.map((x) => [
-        esc(x.MaDV),
-        esc(x.HoTen),
-        esc(x.DonVi),
-        pill(x.TrangThai),
-        dateText(x.NgayChinhThuc),
-        state.user.MaNhom === "chiuy"
-          ? button("Sửa", `edit-member:${x.MaDV}`) +
-            button("Xóa", `delete-member:${x.MaDV}`)
-          : "",
-      ]),
-    );
+    directoryControls("member", "Tìm theo mã hoặc họ tên", [
+      ["MaDV", "Mã đảng viên"],
+      ["HoTen", "Họ tên"],
+      ["DonVi", "Đơn vị"],
+      ["TrangThai", "Trạng thái"],
+      ["NgayChinhThuc", "Ngày chính thức"],
+    ]) +
+    `<div id="members-table"></div>`;
+  fillMemberTable(rows);
+}
+function fillMemberTable(rows) {
+  $("#members-table").innerHTML = table(
+    ["Mã đảng viên", "Họ tên", "Đơn vị", "Trạng thái", "Ngày chính thức", ""],
+    rows.map((x) => [
+      esc(x.MaDV),
+      esc(x.HoTen),
+      esc(x.DonVi),
+      pill(x.TrangThai),
+      dateText(x.NgayChinhThuc),
+      state.user.MaNhom === "chiuy"
+        ? button("Sửa", `edit-member:${x.MaDV}`) +
+          button("Xóa", `delete-member:${x.MaDV}`)
+        : "",
+    ]),
+    { search: false, sort: false },
+  );
 }
 
 async function renderWorkflow() {
@@ -594,6 +627,7 @@ async function renderAdminCore() {
     api("/api/logins"),
     api("/api/audit/verify"),
   ]);
+  state.cache.users = users;
   $("#content").innerHTML =
     heading(
       "Quản trị hệ thống",
@@ -610,7 +644,11 @@ async function renderAdminCore() {
         esc(x.PhamViDonVi || "Toàn hệ thống"),
         pill(x.HoatDong ? "Đang hoạt động" : "Đã khóa"),
         x.Id !== state.user.Id
-          ? `<button class="button small" data-action="toggle-user:${x.Id}:${x.HoatDong ? 0 : 1}">${x.HoatDong ? "Tắt" : "Bật"}</button>`
+          ? button("Sửa", `edit-user:${x.Id}`) +
+            button(
+              x.HoatDong ? "Ngừng sử dụng" : "Kích hoạt",
+              `toggle-user:${x.Id}:${x.HoatDong ? 0 : 1}`,
+            )
           : "",
       ]),
     ) +
@@ -651,23 +689,16 @@ async function renderAdmin() {
     api("/api/permissions"),
     api("/api/backups"),
   ]);
+  state.cache.permissions = rights;
   $("#content .page-actions").insertAdjacentHTML(
     "beforeend",
     button("Sao lưu ngay", "backup-now"),
   );
   $("#content").insertAdjacentHTML(
     "beforeend",
-    `<div class="table-head" style="margin-top:22px"><h2>Phân quyền nghiệp vụ</h2></div>` +
-      table(
-        ["Mã", "Chức năng", "Nhóm phụ trách", "Quyền thao tác"],
-        rights.map((x) => [
-          esc(x.code),
-          esc(x.title),
-          esc(roleName[x.role]),
-          `<button class="button small ${x.granted ? "secondary" : ""}" data-action="permission:${x.role}:${x.code}:${x.granted ? 0 : 1}">${x.granted ? "Đang cấp · Thu hồi" : "Đã thu hồi · Cấp lại"}</button>`,
-        ]),
-      ),
+    `<div class="table-head" style="margin-top:22px"><h2>Phân quyền nghiệp vụ</h2></div><section class="card section-card permission-editor"><p class="small-note">Chọn vai trò, đánh dấu các bước được phép thực hiện rồi bấm Lưu phân quyền. Mỗi bước chỉ có thể cấp cho vai trò phụ trách để giữ đúng quy trình hồ sơ.</p><div class="permission-controls"><label for="permission-role">Vai trò</label><select id="permission-role">${["canbo", "chiuy", "tochuc"].map((role) => `<option value="${role}" ${state.cache.permissionRole === role ? "selected" : ""}>${esc(roleName[role])}</option>`).join("")}</select></div><div id="permission-list"></div></section>`,
   );
+  renderPermissionList();
   $("#content").insertAdjacentHTML(
     "beforeend",
     `<div class="table-head" style="margin-top:22px"><h2>Sao lưu và phục hồi thử</h2></div>` +
@@ -682,6 +713,15 @@ async function renderAdmin() {
         ]),
       ),
   );
+}
+function renderPermissionList() {
+  const role = $("#permission-role")?.value;
+  const items = (state.cache.permissions || []).filter(
+    (item) => item.role === role,
+  );
+  const target = $("#permission-list");
+  if (!target) return;
+  target.innerHTML = `<div class="permission-controls">${button("Chọn tất cả", "permission-all")}${button("Bỏ chọn", "permission-none")}<span class="small-note">${items.filter((item) => item.granted).length}/${items.length} quyền hiện được cấp</span></div><div class="permission-list">${items.map((item) => `<label class="permission-option"><input type="checkbox" data-permission-code value="${esc(item.code)}" ${item.granted ? "checked" : ""}><span><strong>${esc(item.code)} · ${esc(item.title)}</strong>${esc(roleName[item.role])}</span></label>`).join("")}</div>${button("Lưu phân quyền", "save-permissions", "primary")}`;
 }
 
 async function renderAccount() {

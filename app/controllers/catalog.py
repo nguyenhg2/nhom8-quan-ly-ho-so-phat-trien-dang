@@ -34,7 +34,18 @@ def submitted_codes(records: list) -> list[str]:
 
 
 @router.get("/api/students")
-def students(q: str = "", user: dict = Depends(session)):
+def students(
+    q: str = "",
+    sort: str = "MaHV",
+    direction: str = "asc",
+    user: dict = Depends(session),
+):
+    columns = {
+        key: key
+        for key in ("MaHV", "HoTen", "NgaySinh", "DonVi", "Lop", "KhoaHoc", "TrangThai")
+    }
+    if sort not in columns or direction not in ("asc", "desc"):
+        fail("Tiêu chí sắp xếp không hợp lệ")
     query = "SELECT TOP 200 MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,TrangThai FROM HOCVIEN WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
     params: list = [f"%{q[:60]}%", f"%{q[:60]}%"]
     if user["MaNhom"] in ("canbo", "chiuy"):
@@ -43,7 +54,9 @@ def students(q: str = "", user: dict = Depends(session)):
     if user["MaNhom"] == "hocvien":
         query += " AND MaHV=?"
         params.append(user["MaHV"])
-    query += " ORDER BY MaHV"
+    query += f" ORDER BY {columns[sort]} {direction.upper()}"
+    if sort != "MaHV":
+        query += ", MaHV"
     with connect() as connection:
         return all_rows(connection.cursor().execute(query, *params))
 
@@ -192,21 +205,31 @@ def delete_student(code: str, user: dict = Depends(csrf)):
 
 
 @router.get("/api/members")
-def members(user: dict = Depends(session)):
+def members(
+    q: str = "",
+    sort: str = "MaDV",
+    direction: str = "asc",
+    user: dict = Depends(session),
+):
     role(user, "canbo", "chiuy", "tochuc")
+    columns = {
+        key: key for key in ("MaDV", "HoTen", "DonVi", "TrangThai", "NgayChinhThuc")
+    }
+    if sort not in columns or direction not in ("asc", "desc"):
+        fail("Tiêu chí sắp xếp không hợp lệ")
+    query = (
+        "SELECT TOP 200 MaDV,HoTen,DonVi,TrangThai,NgayChinhThuc "
+        "FROM DANGVIEN WHERE (MaDV LIKE ? OR HoTen LIKE ?)"
+    )
+    params = [f"%{q[:60]}%", f"%{q[:60]}%"]
+    if user["MaNhom"] in ("canbo", "chiuy"):
+        query += " AND DonVi=?"
+        params.append(user["PhamViDonVi"])
+    query += f" ORDER BY {columns[sort]} {direction.upper()}"
+    if sort != "MaDV":
+        query += ", MaDV"
     with connect() as connection:
-        if user["MaNhom"] in ("canbo", "chiuy"):
-            return all_rows(
-                connection.cursor().execute(
-                    "SELECT MaDV,HoTen,DonVi,TrangThai,NgayChinhThuc FROM DANGVIEN WHERE DonVi=? ORDER BY MaDV",
-                    user["PhamViDonVi"],
-                )
-            )
-        return all_rows(
-            connection.cursor().execute(
-                "SELECT MaDV,HoTen,DonVi,TrangThai,NgayChinhThuc FROM DANGVIEN ORDER BY MaDV"
-            )
-        )
+        return all_rows(connection.cursor().execute(query, *params))
 
 
 @router.post("/api/members")

@@ -631,6 +631,71 @@ select {
 .table-card {
   overflow: hidden;
 }
+.table-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 17px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #e8edf3;
+}
+.table-tools .small-note {
+  margin: 0;
+}
+.table-sort {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.table-sort:hover,
+.table-sort:focus-visible {
+  color: #a94730;
+}
+.table-sort span {
+  color: #a94730;
+}
+.permission-editor {
+  margin-top: 16px;
+}
+.permission-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.permission-controls label {
+  font-weight: 700;
+}
+.permission-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.permission-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid #e5ebf0;
+  border-radius: 10px;
+  padding: 11px;
+  cursor: pointer;
+}
+.permission-option input {
+  margin: 4px 0 0;
+  min-width: auto;
+}
+.permission-option strong {
+  display: block;
+  color: #24405f;
+}
 .table-head {
   display: flex;
   align-items: center;

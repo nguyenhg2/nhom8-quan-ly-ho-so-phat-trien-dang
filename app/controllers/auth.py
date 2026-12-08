@@ -7,7 +7,13 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends, Request, Response
 from pydantic import BaseModel
 from ..repositories.database import connect, one_row, transaction
-from ..services.security import expiry, new_token, password_hash, token_hash, verify_password
+from ..services.security import (
+    expiry,
+    new_token,
+    password_hash,
+    token_hash,
+    verify_password,
+)
 from ..models.steps import STEP_BY_CODE, STEPS
 from ..services.workflow import audit, fail
 from fastapi import APIRouter
@@ -238,7 +244,9 @@ def set_permission(group: str, code: str, data: dict, user: dict = Depends(csrf)
     step = STEP_BY_CODE.get(code)
     if not step or step["role"] != group:
         fail("Quyền không thuộc nhóm người dùng này")
-    grant = bool(data.get("granted"))
+    if not isinstance(data.get("granted"), bool):
+        fail("Trạng thái quyền phải là đúng hoặc sai")
+    grant = data["granted"]
     with transaction() as connection:
         cursor = connection.cursor()
         cursor.execute(
@@ -257,3 +265,52 @@ def set_permission(group: str, code: str, data: dict, user: dict = Depends(csrf)
             "Cấp" if grant else "Thu hồi",
         )
     return {"ok": True, "granted": grant}
+
+
+@router.put("/api/permissions/{group}")
+def save_permissions(group: str, data: dict, user: dict = Depends(csrf)):
+    """Save the selected workflow steps for one business role."""
+    role(user, "quantri")
+    allowed = {step["code"] for step in STEPS if step["role"] == group}
+    codes = data.get("codes")
+    if (
+        not allowed
+        or not isinstance(codes, list)
+        or any(not isinstance(code, str) or code not in allowed for code in codes)
+        or len(codes) != len(set(codes))
+    ):
+        fail("Danh sách quyền không hợp lệ hoặc không thuộc vai trò đã chọn")
+    selected = set(codes)
+    with transaction() as connection:
+        cursor = connection.cursor()
+        current = {
+            record[0][5:]
+            for record in cursor.execute(
+                "SELECT MaQuyen FROM PHANQUYEN WITH (UPDLOCK,HOLDLOCK) "
+                "WHERE MaNhom=? AND MaQuyen LIKE N'STEP:%'",
+                group,
+            ).fetchall()
+        }
+        for code in sorted(current - selected):
+            cursor.execute(
+                "DELETE PHANQUYEN WHERE MaNhom=? AND MaQuyen=?",
+                group,
+                "STEP:" + code,
+            )
+        for code in sorted(selected - current):
+            cursor.execute(
+                "INSERT PHANQUYEN(MaNhom,MaQuyen) VALUES(?,?)",
+                group,
+                "STEP:" + code,
+            )
+        if selected != current:
+            audit(
+                cursor,
+                user,
+                "PERMISSION",
+                "PHANQUYEN",
+                group,
+                f"Cấp: {', '.join(sorted(selected - current)) or 'không'}; "
+                f"thu hồi: {', '.join(sorted(current - selected)) or 'không'}",
+            )
+    return {"ok": True, "codes": sorted(selected)}

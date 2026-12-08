@@ -41,7 +41,7 @@ function parseCsv(
 }
 
 async function handleExtendedAction(action) {
-  const [name, arg, arg2, arg3] = action.split(":");
+  const [name, arg, arg2] = action.split(":");
   if (name === "non-admission") {
     const code = state.selectedCase;
     modal(
@@ -89,17 +89,27 @@ async function handleExtendedAction(action) {
       students
         ? "CSV UTF-8, tối đa 1.000 dòng. Cột bắt buộc: MaHV, HoTen; có thể thêm DonVi, Lop, KhoaHoc, NgaySinh, Email. Chỉ nhập học viên thuộc đơn vị của bạn."
         : "CSV UTF-8, tối đa 1.000 dòng. Cột: MaHV, NamHoc, HocKy, DiemTB, XepLoaiHT, XepLoaiRL; có thể thêm KyLuatDen, HinhThucKyLuat.",
-      [{ name: "csv", label: "Tệp CSV", type: "file", accept: ".csv,text/csv" }],
+      [
+        {
+          name: "csv",
+          label: "Tệp CSV",
+          type: "file",
+          accept: ".csv,text/csv",
+        },
+      ],
       "Nhập dữ liệu",
       async (values) => {
         const rows = parseCsv(
           await values.csv.text(),
           students ? ["MaHV", "HoTen"] : undefined,
         );
-        const result = await api(students ? "/api/students/bulk" : "/api/results/bulk", {
-          method: "POST",
-          body: JSON.stringify({ rows }),
-        });
+        const result = await api(
+          students ? "/api/students/bulk" : "/api/results/bulk",
+          {
+            method: "POST",
+            body: JSON.stringify({ rows }),
+          },
+        );
         return {
           message: `Đã lưu ${result.saved} ${students ? "học viên" : "dòng"}${result.errors.length ? `; lỗi ở dòng ${result.errors.map((x) => x.row).join(", ")}` : ""}`,
           warning: !!result.errors.length,
@@ -108,12 +118,28 @@ async function handleExtendedAction(action) {
     );
     return true;
   }
-  if (name === "permission") {
-    await api(`/api/permissions/${arg}/${arg2}`, {
-      method: "PATCH",
-      body: JSON.stringify({ granted: arg3 === "1" }),
+  if (name === "permission-all" || name === "permission-none") {
+    document
+      .querySelectorAll("#permission-list [data-permission-code]")
+      .forEach((box) => {
+        box.checked = name === "permission-all";
+      });
+    return true;
+  }
+  if (name === "save-permissions") {
+    const group = $("#permission-role").value;
+    const codes = [
+      ...document.querySelectorAll(
+        "#permission-list [data-permission-code]:checked",
+      ),
+    ].map((box) => box.value);
+    await api(`/api/permissions/${encodeURIComponent(group)}`, {
+      method: "PUT",
+      body: JSON.stringify({ codes }),
     });
-    notify("Đã cập nhật quyền");
+    state.cache.permissionRole = group;
+    state.meta = await api("/api/meta");
+    notify("Đã lưu phân quyền cho " + roleName[group]);
     await renderPage();
     return true;
   }
@@ -384,20 +410,54 @@ function currentSchoolYear() {
 function planFields(item = {}) {
   return [
     { name: "TenKeHoach", label: "Tên kế hoạch", value: item.TenKeHoach },
-    { name: "NamHoc", label: "Năm học", value: item.NamHoc || currentSchoolYear() },
+    {
+      name: "NamHoc",
+      label: "Năm học",
+      value: item.NamHoc || currentSchoolYear(),
+    },
     { name: "DonVi", label: "Đơn vị", value: item.DonVi },
-    { name: "ChiTieuNguon", label: "Chỉ tiêu nguồn", type: "number", value: item.ChiTieuNguon },
-    { name: "ChiTieuKetNap", label: "Chỉ tiêu kết nạp", type: "number", value: item.ChiTieuKetNap },
+    {
+      name: "ChiTieuNguon",
+      label: "Chỉ tiêu nguồn",
+      type: "number",
+      value: item.ChiTieuNguon,
+    },
+    {
+      name: "ChiTieuKetNap",
+      label: "Chỉ tiêu kết nạp",
+      type: "number",
+      value: item.ChiTieuKetNap,
+    },
   ];
 }
 
 function criteriaFields(item = {}) {
   return [
     { name: "TenDot", label: "Tên đợt", value: item.TenDot },
-    { name: "NamHoc", label: "Năm học", value: item.NamHoc || currentSchoolYear() },
-    { name: "DiemToiThieu", label: "Điểm tối thiểu", type: "number", value: item.DiemToiThieu },
-    { name: "DiemChiHuyToiThieu", label: "Điểm năng lực chỉ huy tối thiểu", type: "number", value: item.DiemChiHuyToiThieu ?? 0 },
-    { name: "XepLoaiRLToiThieu", label: "Rèn luyện tối thiểu", type: "select", options: ["Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc"], value: item.XepLoaiRLToiThieu },
+    {
+      name: "NamHoc",
+      label: "Năm học",
+      value: item.NamHoc || currentSchoolYear(),
+    },
+    {
+      name: "DiemToiThieu",
+      label: "Điểm tối thiểu",
+      type: "number",
+      value: item.DiemToiThieu,
+    },
+    {
+      name: "DiemChiHuyToiThieu",
+      label: "Điểm năng lực chỉ huy tối thiểu",
+      type: "number",
+      value: item.DiemChiHuyToiThieu ?? 0,
+    },
+    {
+      name: "XepLoaiRLToiThieu",
+      label: "Rèn luyện tối thiểu",
+      type: "select",
+      options: ["Yếu", "Trung bình", "Khá", "Tốt", "Xuất sắc"],
+      value: item.XepLoaiRLToiThieu,
+    },
   ];
 }
 function renderField(item) {
@@ -518,7 +578,8 @@ async function handleAction(action) {
     return openStep("1.1", { MaHV: state.selectedCase, ...result });
   }
   if (name === "delete-result") {
-    if (!confirm("Xóa kết quả học tập chưa dùng trong danh sách nguồn?")) return;
+    if (!confirm("Xóa kết quả học tập chưa dùng trong danh sách nguồn?"))
+      return;
     await api(`/api/results/${arg}`, { method: "DELETE" });
     notify("Đã xóa kết quả");
     return renderPage();
@@ -607,7 +668,9 @@ async function handleAction(action) {
     return simpleForm("Thêm tiêu chí", criteriaFields(), "/api/criteria");
   if (name === "edit-plan" || name === "edit-criteria") {
     const plan = name === "edit-plan";
-    const item = (state.cache[plan ? "plans" : "criteria"] || []).find((x) => String(x.Id) === arg);
+    const item = (state.cache[plan ? "plans" : "criteria"] || []).find(
+      (x) => String(x.Id) === arg,
+    );
     if (!item) throw new Error("Không tìm thấy bản ghi");
     return simpleForm(
       plan ? "Sửa kế hoạch" : "Sửa tiêu chí",
@@ -618,7 +681,9 @@ async function handleAction(action) {
   }
   if (name === "delete-plan" || name === "delete-criteria") {
     if (!confirm("Xóa bản ghi chưa duyệt này?")) return;
-    await api(`/api/${name === "delete-plan" ? "plans" : "criteria"}/${arg}`, { method: "DELETE" });
+    await api(`/api/${name === "delete-plan" ? "plans" : "criteria"}/${arg}`, {
+      method: "DELETE",
+    });
     notify("Đã xóa bản ghi");
     return renderPage();
   }
@@ -719,13 +784,59 @@ async function handleAction(action) {
           name: "MaNhom",
           label: "Vai trò",
           type: "select",
-          options: ["canbo", "chiuy", "tochuc", "hocvien", "quantri"],
+          options: Object.entries(roleName).map(([value, label]) => ({
+            value,
+            label,
+          })),
         },
         { name: "PhamViDonVi", label: "Đơn vị", required: false },
         { name: "MaHV", label: "Mã học viên nếu là học viên", required: false },
       ],
       "/api/users",
     );
+  if (name === "edit-user") {
+    const account = (state.cache.users || []).find(
+      (item) => String(item.Id) === arg,
+    );
+    if (!account)
+      throw new Error("Không tìm thấy tài khoản; hãy tải lại trang");
+    return simpleForm(
+      `Sửa tài khoản ${account.TenDangNhap}`,
+      [
+        { name: "HoTen", label: "Họ tên", value: account.HoTen },
+        {
+          name: "MaNhom",
+          label: "Vai trò",
+          type: "select",
+          value: account.MaNhom,
+          options: Object.entries(roleName).map(([value, label]) => ({
+            value,
+            label,
+          })),
+        },
+        {
+          name: "PhamViDonVi",
+          label: "Đơn vị của cán bộ/chi ủy",
+          value: account.PhamViDonVi,
+          required: false,
+        },
+        {
+          name: "MaHV",
+          label: "Mã học viên nếu là học viên",
+          value: account.MaHV,
+          required: false,
+        },
+        {
+          name: "MatKhau",
+          label: "Mật khẩu mới (để trống nếu giữ nguyên)",
+          type: "password",
+          required: false,
+        },
+      ],
+      `/api/users/${account.Id}`,
+      "PATCH",
+    );
+  }
   if (name === "toggle-user") {
     await api(`/api/users/${arg}/active`, {
       method: "PATCH",
@@ -740,7 +851,93 @@ async function handleAction(action) {
   }
 }
 
+const tableCollator = new Intl.Collator("vi", {
+  numeric: true,
+  sensitivity: "base",
+});
+function tableValue(cell) {
+  const value = cell?.textContent.trim() || "";
+  const date = value.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  return date ? `${date[3]}-${date[2]}-${date[1]}${value.slice(10)}` : value;
+}
+function filterVisibleTable(input) {
+  const card = input.closest(".table-card");
+  const query = input.value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("vi");
+  const rows = card.querySelectorAll("tbody tr[data-table-row]");
+  let count = 0;
+  rows.forEach((row) => {
+    const text = row.textContent
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("vi");
+    row.hidden = !text.includes(query);
+    if (!row.hidden) count++;
+  });
+  card.querySelector("[data-table-count]").textContent =
+    `${count}/${rows.length} dòng đang hiển thị`;
+  card.querySelector("[data-table-empty]")?.remove();
+  if (!count) {
+    const columns = card.querySelectorAll("thead th").length;
+    card
+      .querySelector("tbody")
+      .insertAdjacentHTML(
+        "beforeend",
+        `<tr data-table-empty><td colspan="${columns}"><div class="empty">Không có dòng phù hợp.</div></td></tr>`,
+      );
+  }
+}
+async function loadDirectory(page) {
+  const names = { cases: "case", students: "student", members: "member" };
+  const name = names[page];
+  const q = $(`#${name}-search`)?.value || "";
+  const sort = $(`#${name}-sort`)?.value;
+  const direction = $(`#${name}-direction`)?.value;
+  const rows = await api(
+    `/api/${page}?${new URLSearchParams({ q, sort, direction })}`,
+  );
+  if (
+    state.page !== page ||
+    $(`#${name}-search`)?.value !== q ||
+    $(`#${name}-sort`)?.value !== sort ||
+    $(`#${name}-direction`)?.value !== direction
+  )
+    return;
+  state.cache[page] = rows;
+  if (page === "cases") fillCaseTable(rows);
+  else if (page === "students") fillStudentTable(rows);
+  else fillMemberTable(rows);
+}
 document.addEventListener("click", async (event) => {
+  const sorting = event.target.closest("[data-table-sort]");
+  if (sorting) {
+    const card = sorting.closest(".table-card");
+    const column = Number(sorting.dataset.tableSort);
+    const direction =
+      sorting.closest("th").getAttribute("aria-sort") === "ascending"
+        ? "descending"
+        : "ascending";
+    card
+      .querySelectorAll("thead th")
+      .forEach((head) => head.removeAttribute("aria-sort"));
+    sorting.closest("th").setAttribute("aria-sort", direction);
+    sorting.querySelector("span").textContent =
+      direction === "ascending" ? "↑" : "↓";
+    const body = card.querySelector("tbody");
+    [...body.querySelectorAll("tr[data-table-row]")]
+      .sort(
+        (a, b) =>
+          (direction === "ascending" ? 1 : -1) *
+          tableCollator.compare(
+            tableValue(a.cells[column]),
+            tableValue(b.cells[column]),
+          ),
+      )
+      .forEach((row) => body.append(row));
+    return;
+  }
   const close = event.target.closest("[data-close]");
   if (close) {
     $("#modal-root").innerHTML = "";
@@ -769,28 +966,46 @@ document.addEventListener("click", async (event) => {
 });
 let searchTimer;
 document.addEventListener("input", (event) => {
+  if (event.target.matches("[data-table-search]"))
+    return filterVisibleTable(event.target);
   const page =
     event.target.id === "case-search"
       ? "cases"
       : event.target.id === "student-search"
         ? "students"
-        : null;
+        : event.target.id === "member-search"
+          ? "members"
+          : null;
   if (page) {
-    const q = event.target.value;
-    const inputId = event.target.id;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(async () => {
       try {
-        const rows = await api(`/api/${page}?q=${encodeURIComponent(q)}`);
-        if (state.page === page && $(`#${inputId}`)?.value === q) {
-          state.cache[page] = rows;
-          if (page === "cases") fillCaseTable(rows);
-          else fillStudentTable(rows);
-        }
+        await loadDirectory(page);
       } catch (error) {
         notify(error.message, true);
       }
     }, 250);
+  }
+});
+document.addEventListener("change", async (event) => {
+  if (event.target.id === "permission-role") {
+    state.cache.permissionRole = event.target.value;
+    renderPermissionList();
+    return;
+  }
+  const page = event.target.id.startsWith("case-")
+    ? "cases"
+    : event.target.id.startsWith("student-")
+      ? "students"
+      : event.target.id.startsWith("member-")
+        ? "members"
+        : null;
+  if (page && /-(sort|direction)$/.test(event.target.id)) {
+    try {
+      await loadDirectory(page);
+    } catch (error) {
+      notify(error.message, true);
+    }
   }
 });
 $("#login-form").addEventListener("submit", async (event) => {

@@ -28,6 +28,11 @@ def run():
         page.screenshot(path=str(output / "desktop.png"), full_page=True)
         page.locator(".nav-link[data-page=sources]").click()
         page.get_by_role("heading", name="Danh sách nguồn").wait_for()
+        source_filter = page.locator(".table-card [data-table-search]").first
+        source_filter.fill("không có danh sách này")
+        assert page.get_by_text("Không có dòng phù hợp.").is_visible()
+        source_filter.fill("")
+        page.locator(".table-card [data-table-sort]").first.click()
         print_links = page.locator('a[href^="/api/source-lists/"][href$="/print"]')
         assert print_links.count() > 0
         with page.expect_popup() as popup:
@@ -46,6 +51,10 @@ def run():
         page.wait_for_function(
             "document.querySelectorAll('#students-table tbody tr').length === 1"
         )
+        with page.expect_response(
+            lambda response: "/api/students?q=202301201&sort=HoTen" in response.url
+        ):
+            page.locator("#student-sort").select_option("HoTen")
         page.get_by_role("button", name="Nhập học viên CSV").click()
         assert page.locator("#modal-form [name=csv]").is_visible()
         page.locator("#modal-form [name=csv]").set_input_files(
@@ -105,6 +114,15 @@ def run():
         admin.get_by_role("heading", name="Quản trị hệ thống").wait_for()
         admin.get_by_role("heading", name="Phân quyền nghiệp vụ").wait_for()
         admin.get_by_role("heading", name="Sao lưu và phục hồi thử").wait_for()
+        admin.locator("#permission-role").select_option("chiuy")
+        assert admin.locator('#permission-list input[value="1.3"]').is_visible()
+        admin.locator('[data-action="save-permissions"]').click()
+        admin.wait_for_function(
+            "document.querySelector('#toast').textContent.includes('Đã lưu phân quyền')"
+        )
+        admin.locator('[data-action^="edit-user:"]').first.click()
+        assert admin.locator("#modal-form [name=MaNhom]").is_visible()
+        admin.get_by_role("button", name="Hủy").click()
         admin.screenshot(path=str(output / "admin.png"), full_page=True)
         branch = browser.new_page(viewport={"width": 1440, "height": 900})
         branch.on("pageerror", lambda error: errors.append(str(error)))
@@ -115,6 +133,10 @@ def run():
         branch.get_by_role("heading", name="Tổng quan điều hành").wait_for()
         branch.locator(".nav-link[data-page=members]").click()
         branch.get_by_role("heading", name="Danh mục đảng viên").wait_for()
+        with branch.expect_response(
+            lambda response: "/api/members?q=DV001" in response.url
+        ):
+            branch.locator("#member-search").fill("DV001")
         branch.locator('[data-action="edit-member:DV001"]').click()
         assert branch.locator("#modal-form [name=HoTen]").input_value()
         branch.get_by_role("button", name="Hủy").click()

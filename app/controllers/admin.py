@@ -93,29 +93,44 @@ def add_user(data: dict, user: dict = Depends(csrf)):
     username = str(data.get("TenDangNhap", "")).strip()
     password = str(data.get("MatKhau", ""))
     group = data.get("MaNhom")
+    name = str(data.get("HoTen") or username).strip()
+    unit = str(data.get("PhamViDonVi") or "").strip() or None
+    student = str(data.get("MaHV") or "").strip() or None
     if (
         not re.fullmatch(r"[a-zA-Z0-9_.-]{3,80}", username)
         or len(password) < 12
         or group not in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
+        or not name
+        or len(name) > 100
     ):
-        fail("Tên đăng nhập, mật khẩu hoặc vai trò không hợp lệ")
-    if (
-        group in ("canbo", "chiuy")
-        and not data.get("PhamViDonVi")
-        or group == "hocvien"
-        and not data.get("MaHV")
-    ):
+        fail("Tên đăng nhập, họ tên, mật khẩu hoặc vai trò không hợp lệ")
+    if group in ("canbo", "chiuy") and (not unit or len(unit) > 40):
+        fail("Cần đơn vị quản lý hợp lệ")
+    if group == "hocvien" and not student:
         fail("Cần đơn vị hoặc mã học viên theo vai trò")
+    unit = unit if group in ("canbo", "chiuy") else None
+    student = student if group == "hocvien" else None
     with transaction() as connection:
         cursor = connection.cursor()
+        if cursor.execute(
+            "SELECT 1 FROM NGUOIDUNG WHERE TenDangNhap=?", username
+        ).fetchone():
+            fail("Tên đăng nhập đã tồn tại", 409)
+        if (
+            student
+            and not cursor.execute(
+                "SELECT 1 FROM HOCVIEN WHERE MaHV=?", student
+            ).fetchone()
+        ):
+            fail("Mã học viên không tồn tại")
         cursor.execute(
             "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
             username,
             password_hash(password),
             group,
-            data.get("HoTen") or username,
-            data.get("PhamViDonVi"),
-            data.get("MaHV"),
+            name,
+            unit,
+            student,
         )
         identity = cursor.fetchone()[0]
         audit(cursor, user, "CREATE", "NGUOIDUNG", str(identity))
@@ -125,7 +140,9 @@ def add_user(data: dict, user: dict = Depends(csrf)):
 @router.patch("/api/users/{identity}/active")
 def set_user_active(identity: int, data: dict, user: dict = Depends(csrf)):
     role(user, "quantri")
-    active = bool(data.get("active"))
+    if not isinstance(data.get("active"), bool):
+        fail("Trạng thái tài khoản phải là đúng hoặc sai")
+    active = data["active"]
     if identity == user["Id"] and not active:
         fail("Không thể tự vô hiệu hóa tài khoản đang dùng")
     with transaction() as connection:
@@ -145,6 +162,62 @@ def set_user_active(identity: int, data: dict, user: dict = Depends(csrf)):
             str(identity),
             "Bật" if active else "Tắt",
         )
+    return {"ok": True}
+
+
+@router.patch("/api/users/{identity}")
+def edit_user(identity: int, data: dict, user: dict = Depends(csrf)):
+    role(user, "quantri")
+    if identity == user["Id"]:
+        fail("Không thể tự sửa vai trò hoặc phạm vi của tài khoản đang đăng nhập")
+    name = str(data.get("HoTen") or "").strip()
+    group = data.get("MaNhom")
+    unit = str(data.get("PhamViDonVi") or "").strip() or None
+    student = str(data.get("MaHV") or "").strip() or None
+    password = str(data.get("MatKhau") or "")
+    if (
+        not name
+        or len(name) > 100
+        or group not in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
+    ):
+        fail("Họ tên hoặc vai trò không hợp lệ")
+    if group in ("canbo", "chiuy") and (not unit or len(unit) > 40):
+        fail("Cán bộ và chi ủy cần đơn vị quản lý hợp lệ")
+    if group == "hocvien" and not student:
+        fail("Tài khoản học viên cần mã học viên")
+    if password and len(password) < 12:
+        fail("Mật khẩu mới cần ít nhất 12 ký tự")
+    unit = unit if group in ("canbo", "chiuy") else None
+    student = student if group == "hocvien" else None
+    with transaction() as connection:
+        cursor = connection.cursor()
+        if not cursor.execute(
+            "SELECT 1 FROM NGUOIDUNG WHERE Id=?", identity
+        ).fetchone():
+            fail("Không tìm thấy tài khoản", 404)
+        if (
+            student
+            and not cursor.execute(
+                "SELECT 1 FROM HOCVIEN WHERE MaHV=?", student
+            ).fetchone()
+        ):
+            fail("Mã học viên không tồn tại")
+        cursor.execute(
+            "UPDATE NGUOIDUNG SET HoTen=?,MaNhom=?,PhamViDonVi=?,MaHV=? WHERE Id=?",
+            name,
+            group,
+            unit,
+            student,
+            identity,
+        )
+        if password:
+            cursor.execute(
+                "UPDATE NGUOIDUNG SET MatKhauHash=?,PhaiDoiMatKhau=1 WHERE Id=?",
+                password_hash(password),
+                identity,
+            )
+        cursor.execute("DELETE PHIENDANGNHAP WHERE NguoiDungId=?", identity)
+        audit(cursor, user, "UPDATE", "NGUOIDUNG", str(identity))
     return {"ok": True}
 
 

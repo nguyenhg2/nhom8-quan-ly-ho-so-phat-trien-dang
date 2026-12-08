@@ -1978,3 +1978,123 @@ def test_case_search_reaches_beyond_first_200(clients):
     assert len(found) == 1 and found[0]["MaHV"] == "ZZZ209"
     found_student = ok(clients["canbo"].get("/api/students?q=ZZZ209"))
     assert len(found_student) == 1 and found_student[0]["MaHV"] == "ZZZ209"
+
+
+def test_directory_sorting_permission_selection_and_account_edit(clients):
+    canbo, chiuy, admin = (clients[key] for key in ("canbo", "chiuy", "quantri"))
+    student_rows = ok(canbo.get("/api/students?q=202&sort=MaHV&direction=desc"))
+    assert [row["MaHV"] for row in student_rows] == sorted(
+        [row["MaHV"] for row in student_rows], reverse=True
+    )
+    assert canbo.get("/api/students?sort=NoSuchColumn").status_code == 400
+    assert ok(canbo.get("/api/cases?q=202&sort=HoTen&direction=desc"))
+    case_rows = ok(canbo.get("/api/cases?q=202&sort=MaHV&direction=desc"))
+    assert [row["MaHV"] for row in case_rows] == sorted(
+        [row["MaHV"] for row in case_rows], reverse=True
+    )
+    assert ok(canbo.get("/api/cases?sort=TienTrinh"))
+    assert chiuy.get("/api/cases?direction=sideways").status_code == 400
+    members = ok(chiuy.get("/api/members?q=DV001&sort=HoTen"))
+    assert len(members) == 1 and members[0]["MaDV"] == "DV001"
+    assert chiuy.get("/api/members?sort=invalid").status_code == 400
+
+    rights = ok(admin.get("/api/permissions"))
+    original = [
+        item["code"] for item in rights if item["role"] == "canbo" and item["granted"]
+    ]
+    selected = [code for code in original if code != "1.1"]
+    put = lambda client, path, data: client.put(
+        path, json=data, headers={"X-CSRF-Token": client.csrf}
+    )
+    assert put(canbo, "/api/permissions/canbo", {"codes": selected}).status_code == 403
+    assert put(admin, "/api/permissions/canbo", {"codes": ["2.1"]}).status_code == 400
+    assert (
+        put(admin, "/api/permissions/canbo", {"codes": ["1.1", "1.1"]}).status_code
+        == 400
+    )
+    assert (
+        patch(admin, "/api/permissions/canbo/1.1", {"granted": "false"}).status_code
+        == 400
+    )
+    try:
+        ok(put(admin, "/api/permissions/canbo", {"codes": selected}))
+        assert "1.1" not in [
+            item["code"] for item in ok(canbo.get("/api/meta"))["steps"]
+        ]
+        assert post(canbo, "/api/actions/1.1", {}).status_code == 403
+    finally:
+        ok(put(admin, "/api/permissions/canbo", {"codes": original}))
+
+    account_id = ok(
+        post(
+            admin,
+            "/api/users",
+            {
+                "TenDangNhap": "qa_permissions",
+                "MatKhau": "Initial@12345",
+                "MaNhom": "canbo",
+                "HoTen": "Tài khoản kiểm thử",
+                "PhamViDonVi": "Đại đội 159, Tiểu đoàn 1",
+            },
+        )
+    )["id"]
+    assert (
+        post(
+            admin,
+            "/api/users",
+            {
+                "TenDangNhap": "qa_permissions",
+                "MatKhau": "Initial@12345",
+                "MaNhom": "quantri",
+            },
+        ).status_code
+        == 409
+    )
+    assert (
+        patch(canbo, f"/api/users/{account_id}", {"HoTen": "Sai quyền"}).status_code
+        == 403
+    )
+    assert (
+        patch(admin, f"/api/users/{account_id}/active", {"active": "false"}).status_code
+        == 400
+    )
+    assert (
+        patch(
+            admin,
+            f"/api/users/{account_id}",
+            {
+                "HoTen": "Học viên kiểm thử",
+                "MaNhom": "hocvien",
+                "MaHV": "NO_SUCH_STUDENT",
+            },
+        ).status_code
+        == 400
+    )
+    ok(
+        patch(
+            admin,
+            f"/api/users/{account_id}",
+            {
+                "HoTen": "Học viên kiểm thử",
+                "MaNhom": "hocvien",
+                "MaHV": "202301201",
+                "MatKhau": "Changed@12345",
+            },
+        )
+    )
+    account = next(
+        item for item in ok(admin.get("/api/users")) if item["Id"] == account_id
+    )
+    assert account["MaNhom"] == "hocvien" and account["MaHV"] == "202301201"
+    assert (
+        TestClient(app)
+        .post(
+            "/api/login",
+            json={
+                "username": "qa_permissions",
+                "password": "Changed@12345",
+            },
+        )
+        .status_code
+        == 200
+    )
