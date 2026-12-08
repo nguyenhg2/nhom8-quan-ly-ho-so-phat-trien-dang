@@ -1,5 +1,3 @@
-"""Criteria, plans, alerts, reports, and exports."""
-
 from __future__ import annotations
 from fastapi import Depends
 from ..repositories.database import all_rows, connect, one_row, transaction

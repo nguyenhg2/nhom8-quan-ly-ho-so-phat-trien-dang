@@ -1,5 +1,3 @@
-"""Session audit, user administration, and reviewed corrections."""
-
 from __future__ import annotations
 import re
 from fastapi import Depends
@@ -153,7 +151,7 @@ def edit_user(identity: int, data: dict, user: dict = Depends(csrf)):
 
 @router.get("/api/corrections")
 def corrections(user: dict = Depends(session)):
-    query = "SELECT r.Id,r.MaHV,r.BangDuLieu,r.KhoaBanGhi,r.TruongDuLieu,r.NoiDungDeNghi,r.LyDo,r.LyDoXuLy,r.TrangThai,r.NgayTao,r.NgayDuyet,h.HoTen,h.DonVi FROM YEUCAUDIEUCHINH r JOIN HOCVIEN h ON h.MaHV=r.MaHV WHERE r.LoaiYeuCau=N'Điều chỉnh'"
+    query = "SELECT r.Id,r.MaHV,r.BangDuLieu,r.KhoaBanGhi,r.TruongDuLieu,r.NoiDungDeNghi,r.LyDo,r.LyDoXuLy,r.TrangThai,r.NguoiYeuCau,r.NgayTao,r.NgayDuyet,h.HoTen,h.DonVi FROM YEUCAUDIEUCHINH r JOIN HOCVIEN h ON h.MaHV=r.MaHV WHERE r.LoaiYeuCau=N'Điều chỉnh'"
     params = []
     if user["MaNhom"] == "hocvien":
         query += " AND r.MaHV=?"

@@ -1,5 +1,3 @@
-"""Initialize storage and assemble the API controllers."""
-
 from __future__ import annotations
 
 from contextlib import asynccontextmanager

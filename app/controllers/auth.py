@@ -1,5 +1,3 @@
-"""Sessions, accounts, and permission administration."""
-
 from __future__ import annotations
 import os
 import secrets
@@ -270,7 +268,6 @@ def set_permission(group: str, code: str, data: dict, user: dict = Depends(csrf)
 
 @router.put("/api/permissions/{group}")
 def save_permissions(group: str, data: dict, user: dict = Depends(csrf)):
-    """Save the selected workflow steps for one business role."""
     role(user, "quantri")
     allowed = {step["code"] for step in STEPS if step["role"] == group}
     codes = data.get("codes")

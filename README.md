@@ -13,6 +13,8 @@ FastAPI, SQL Server 2022, JavaScript thuần. Phạm vi thống nhất gồm **6
 
 Màn hình nguồn chia thành các tab Rà soát, Danh sách, Bồi dưỡng, Tiêu chí & chỉ tiêu. Kết quả học tập, đánh giá nguồn, thành viên danh sách, yêu cầu điều chỉnh và nhật ký mở trong popup. Có thể đóng bằng nút Đóng hoặc Escape; khi xem nhật ký một phiên, nút Quay lại trở về danh sách phiên. Form điều chỉnh chọn học viên/nội dung bằng tên, tự điền mã bản ghi. Form nhập CSV có nút tải tệp mẫu.
 
+Nút nghiệp vụ chỉ hiện khi vai trò được cấp quyền tương ứng. Form bồi dưỡng chỉ chọn học viên đã trong nguồn và chưa có giấy chứng nhận. Khi xét danh sách, chi ủy thấy tên đợt và học viên ngay trong popup; chọn yêu cầu điều chỉnh phải nhập lý do. Form tài khoản đổi các trường bắt buộc theo vai trò, có gợi ý đơn vị và danh sách học viên. Học viên sử dụng mục **Thông tin của tôi**.
+
 Giữ 4 bước báo cáo 1.1–1.4. Các luồng thẩm tra, kết nạp, dự bị, danh mục đảng viên, đồng bộ ngoại tuyến và sao lưu qua ứng dụng đã được bỏ khỏi phạm vi.
 
 ## Chạy trên máy mới

@@ -1,5 +1,3 @@
-"""Install synthetic demo rows from the checked-in SQL data file."""
-
 from __future__ import annotations
 
 from ..config import ROOT

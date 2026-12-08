@@ -1,5 +1,3 @@
-"""Form fields, roles, and names for the source development steps."""
-
 from __future__ import annotations
 
 

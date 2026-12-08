@@ -1,5 +1,3 @@
-"""Local configuration. Secrets stay in .env and are never committed."""
-
 from __future__ import annotations
 
 import os
@@ -25,7 +23,6 @@ ODBC_DRIVER = os.getenv("HTTT_ODBC_DRIVER", "ODBC Driver 17 for SQL Server")
 
 
 def ensure_secret(name: str) -> str:
-    """Persist a random local secret without committing it to source control."""
     _load_env()
     value = os.getenv(name)
     if value:

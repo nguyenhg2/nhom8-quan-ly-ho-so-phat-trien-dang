@@ -144,7 +144,9 @@ function renderField(item) {
   else if (["textarea", "json"].includes(item.type))
     input = `<textarea name="${name}" ${required} placeholder="${item.type === "json" ? 'Ví dụ: [{"QuanHe":"Bố","HoTen":"..."}]' : "Nhập nội dung"}">${val}</textarea>`;
   else
-    input = `<input name="${name}" type="${item.type || "text"}" ${required} value="${item.type === "file" ? "" : val}" ${item.type === "number" ? "step=any" : ""} ${item.type === "file" ? `accept="${esc(item.accept || ".pdf,.png,.jpg,.jpeg")}"` : ""}>`;
+    input = `<input name="${name}" type="${item.type || "text"}" ${required} value="${item.type === "file" ? "" : val}" ${item.type === "number" ? "step=any" : ""} ${item.suggestions ? `list="suggestions-${name}"` : ""} ${item.type === "file" ? `accept="${esc(item.accept || ".pdf,.png,.jpg,.jpeg")}"` : ""}>`;
+  if (item.suggestions)
+    input += `<datalist id="suggestions-${name}">${item.suggestions.map((value) => `<option value="${esc(value)}"></option>`).join("")}</datalist>`;
   return `<div class="field ${["textarea", "json", "file"].includes(item.type) ? "full" : ""}"><label>${label}${item.required !== false ? " *" : ""}${input}</label></div>`;
 }
 function comparePersonNames(first, second) {
@@ -196,7 +198,7 @@ const tableCollator = new Intl.Collator("vi", {
 const send = (path, data, method = "POST") =>
   api(path, { method, body: JSON.stringify(data) });
 function form(title, fields, path, method = "POST", extra = {}) {
-  modal(title, "", fields, "Lưu", (values) =>
+  return modal(title, "", fields, "Lưu", (values) =>
     send(path, { ...extra, ...values }, method),
   );
 }
@@ -211,9 +213,26 @@ async function openStep(code, extra = {}) {
     DonVi: state.user.PhamViDonVi,
     ...extra,
   };
-  const students = ["1.1", "1.4"].includes(code)
+  let students = ["1.1", "1.4"].includes(code)
     ? await api("/api/students")
     : [];
+  if (code === "1.4") {
+    const [lists, certificates] = await Promise.all([
+      api("/api/source-lists"),
+      api("/api/certificates"),
+    ]);
+    const source = new Set(
+      lists
+        .filter((x) => x.TrangThaiDuyet === 3)
+        .flatMap((x) => (x.MaHVList || "").split(",")),
+    );
+    const completed = new Set(certificates.map((x) => x.MaHV));
+    students = students.filter(
+      (x) => source.has(x.MaHV) && !completed.has(x.MaHV),
+    );
+    if (!students.length)
+      throw Error("Không có học viên trong nguồn chờ ghi nhận bồi dưỡng");
+  }
   const fields = step.fields.map((x) => {
     const item = { ...x, value: defaults[x.name] ?? "" };
     if (x.name === "MaHV") {
@@ -236,12 +255,39 @@ async function openStep(code, extra = {}) {
       });
     return item;
   });
-  modal(step.title, "", fields, "Lưu", async (values) => {
-    const result = await send("/api/actions/" + code, values);
-    if (code === "1.2") state.cache.sourceTab = "lists";
-    if (code === "1.4") state.cache.sourceTab = "training";
-    return result;
-  });
+  const source =
+    code === "1.3"
+      ? state.cache.sources.find(
+          (x) => String(x.Id) === String(extra.DsNguonId),
+        )
+      : null;
+  const dialog = modal(
+    step.title,
+    source?.TenDot || "",
+    fields,
+    "Lưu",
+    async (values) => {
+      const result = await send("/api/actions/" + code, values);
+      if (code === "1.2") state.cache.sourceTab = "lists";
+      if (code === "1.4") state.cache.sourceTab = "training";
+      return result;
+    },
+  );
+  if (source) {
+    dialog.querySelector(".modal-body").insertAdjacentHTML(
+      "afterbegin",
+      detailList([
+        ["Đơn vị", source.DonVi],
+        ["Năm học", source.NamHoc],
+        ["Số học viên", source.SoHocVien],
+      ]) + sourceMemberTable(source),
+    );
+    const decision = dialog.querySelector("[name=KetQua]");
+    const opinion = dialog.querySelector("[name=YKien]");
+    decision.onchange = () => {
+      opinion.required = decision.value === "Yêu cầu điều chỉnh";
+    };
+  }
 }
 async function handleAction(action) {
   const [name, id, arg] = action.split(":");
@@ -302,6 +348,7 @@ async function handleAction(action) {
   }
   if (name === "student") {
     const x = state.cache.students.find((x) => x.MaHV === id) || {};
+    const units = can("quantri") ? await api("/api/units") : [];
     return form(
       id === "new" ? "Thêm học viên" : "Sửa học viên",
       [
@@ -309,7 +356,14 @@ async function handleAction(action) {
           ? [field("MaHV", "Mã học viên (ví dụ 202301134)")]
           : []),
         field("HoTen", "Họ tên", "text", x.HoTen),
-        ...(can("quantri") ? [field("DonVi", "Đơn vị", "text", x.DonVi)] : []),
+        ...(can("quantri")
+          ? [
+              {
+                ...field("DonVi", "Đơn vị", "text", x.DonVi),
+                suggestions: units,
+              },
+            ]
+          : []),
         field("NgaySinh", "Ngày sinh", "date", x.NgaySinh, false),
         field("Lop", "Lớp", "text", x.Lop, false),
         field("KhoaHoc", "Khóa", "text", x.KhoaHoc, false),
@@ -366,12 +420,15 @@ async function handleAction(action) {
       ),
       field("NamHoc", "Năm học", "text", x.NamHoc || queryYear()),
     ];
-    if (isPlan)
+    if (isPlan) {
+      const units = await api("/api/units");
       fields.push(
-        field("DonVi", "Đơn vị", "text", x.DonVi),
+        field("DonVi", "Đơn vị", "select", x.DonVi, true, [
+          ...new Set([...units, ...(x.DonVi ? [x.DonVi] : [])]),
+        ]),
         field("ChiTieuNguon", "Chỉ tiêu nguồn", "number", x.ChiTieuNguon),
       );
-    else
+    } else
       fields.push(
         field(
           "DiemToiThieu",
@@ -407,7 +464,14 @@ async function handleAction(action) {
   }
   if (name === "user") {
     const x = state.cache.users.find((x) => String(x.Id) === id) || {};
-    return form(
+    const [students, units] = await Promise.all([
+      api("/api/students"),
+      api("/api/units"),
+    ]);
+    const choices = studentOptions(students);
+    if (x.MaHV && !students.some((s) => s.MaHV === x.MaHV))
+      choices.push({ value: x.MaHV, label: x.MaHV });
+    const dialog = form(
       "Tài khoản",
       [
         ...(id === "new" ? [field("TenDangNhap", "Tên đăng nhập")] : []),
@@ -416,18 +480,21 @@ async function handleAction(action) {
           "MaNhom",
           "Vai trò",
           "select",
-          x.MaNhom,
+          x.MaNhom || "canbo",
           true,
           Object.entries(roleName).map(([value, label]) => ({ value, label })),
         ),
-        field(
-          "PhamViDonVi",
-          "Đơn vị (cán bộ, chi ủy)",
-          "text",
-          x.PhamViDonVi,
-          false,
-        ),
-        field("MaHV", "Mã HV (tài khoản học viên)", "text", x.MaHV, false),
+        {
+          ...field(
+            "PhamViDonVi",
+            "Đơn vị quản lý",
+            "text",
+            x.PhamViDonVi,
+            false,
+          ),
+          suggestions: units,
+        },
+        field("MaHV", "Học viên", "select", x.MaHV, false, choices),
         field(
           "MatKhau",
           "Mật khẩu mới (ít nhất 12 ký tự)",
@@ -439,6 +506,21 @@ async function handleAction(action) {
       "/api/users" + (id === "new" ? "" : "/" + id),
       id === "new" ? "POST" : "PATCH",
     );
+    const updateFields = () => {
+      const group = dialog.querySelector("[name=MaNhom]").value;
+      for (const [name, visible] of [
+        ["PhamViDonVi", ["canbo", "chiuy"].includes(group)],
+        ["MaHV", group === "hocvien"],
+      ]) {
+        const input = dialog.querySelector(`[name=${name}]`);
+        input.closest(".field").hidden = !visible;
+        input.disabled = !visible;
+        input.required = visible;
+      }
+    };
+    dialog.querySelector("[name=MaNhom]").onchange = updateFields;
+    updateFields();
+    return;
   }
   if (name === "active") {
     await send(`/api/users/${id}/active`, { active: arg === "1" }, "PATCH");

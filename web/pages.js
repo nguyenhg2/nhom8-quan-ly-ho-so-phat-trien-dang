@@ -93,6 +93,8 @@ const field = (
   options = [],
 ) => ({ name, label, type, value, required, options });
 const can = (...roles) => roles.includes(state.user.MaNhom);
+const canStep = (code) =>
+  (state.cache.steps || []).some((step) => step.code === code);
 const studentOptions = (students) =>
   students.map((x) => ({ value: x.MaHV, label: `${x.HoTen} · ${x.MaHV}` }));
 async function refreshDetails() {
@@ -134,8 +136,7 @@ function showCandidate(code) {
     ]),
   );
 }
-function showSource(id) {
-  const x = state.cache.sources.find((x) => String(x.Id) === id);
+function sourceMemberTable(x) {
   const members = (x.MaHVList || "")
     .split(",")
     .filter(Boolean)
@@ -145,6 +146,13 @@ function showSource(id) {
           MaHV: code,
         },
     );
+  return table(
+    ["Mã học viên", "Họ tên", "Lớp"],
+    members.map((x) => [esc(x.MaHV), esc(x.HoTen || "—"), esc(x.Lop || "—")]),
+  );
+}
+function showSource(id) {
+  const x = state.cache.sources.find((x) => String(x.Id) === id);
   details(
     x.TenDot,
     detailList([
@@ -154,14 +162,7 @@ function showSource(id) {
       ["Trạng thái", statusName[x.TrangThaiDuyet]],
       ["Ý kiến chi ủy", x.YKien || "—"],
     ]) +
-      table(
-        ["Mã học viên", "Họ tên", "Lớp"],
-        members.map((x) => [
-          esc(x.MaHV),
-          esc(x.HoTen || "—"),
-          esc(x.Lop || "—"),
-        ]),
-      ) +
+      sourceMemberTable(x) +
       `<p><a class="button" href="/api/source-lists/${x.Id}/print" target="_blank" rel="noopener">In danh sách</a></p>`,
   );
 }
@@ -177,7 +178,9 @@ function showCorrection(id, existing = null) {
       ["Ngày gửi", dateTimeText(x.NgayTao)],
       ["Lý do xử lý", x.LyDoXuLy || "—"],
     ]) +
-    (can("chiuy") && x.TrangThai === "Chờ duyệt"
+    (can("chiuy") &&
+    x.TrangThai === "Chờ duyệt" &&
+    x.NguoiYeuCau !== state.user.Id
       ? button("Xử lý yêu cầu", `correction:${id}`, "primary")
       : "");
   if (existing?.isConnected)
@@ -225,7 +228,7 @@ async function renderStudents() {
   state.cache.students = rows;
   $("#content").innerHTML =
     heading(
-      "Danh mục học viên",
+      can("hocvien") ? "Thông tin của tôi" : "Danh mục học viên",
       can("canbo", "quantri")
         ? button("Thêm học viên", "student:new", "primary")
         : "",
@@ -254,7 +257,7 @@ async function showResults(code, existing = null) {
   const rows = await api(`/api/students/${code}/results`);
   state.cache.results = rows;
   const content =
-    (can("canbo") ? button("Nhập kết quả", `step:1.1:${code}`) : "") +
+    (canStep("1.1") ? button("Nhập kết quả", `step:1.1:${code}`) : "") +
     table(
       ["Năm học", "Kỳ", "Điểm", "Chỉ huy", "Học tập", "Rèn luyện", ""],
       rows.map((x) => [
@@ -264,7 +267,7 @@ async function showResults(code, existing = null) {
         x.DiemChiHuy ?? "—",
         esc(x.XepLoaiHT),
         esc(x.XepLoaiRL),
-        can("canbo")
+        canStep("1.1")
           ? button("Sửa", `result:${x.Id}`) +
             button("Xóa", `delete:results:${x.Id}`)
           : "",
@@ -306,11 +309,11 @@ async function renderSources() {
   $("#content").innerHTML =
     heading(
       "Nguồn phát triển Đảng",
-      can("canbo")
+      (canStep("1.1")
         ? button("Nhập kết quả", "step:1.1") +
-            button("Nhập điểm CSV", "import:results") +
-            button("Ghi nhận bồi dưỡng", "step:1.4")
-        : "",
+          button("Nhập điểm CSV", "import:results")
+        : "") +
+        (canStep("1.4") ? button("Ghi nhận bồi dưỡng", "step:1.4") : ""),
     ) +
     yearControl() +
     `<div class="tabs" role="tablist" aria-label="Nguồn phát triển Đảng">${[
@@ -330,7 +333,7 @@ async function renderSources() {
       ? button("Tiêu chí đang áp dụng", "active-criteria")
       : '<div class="notice">Chưa có tiêu chí đã thông qua cho năm học này.</div>') +
     summaryTable(data.summary) +
-    `<div class="filter-bar">${button("Tất cả", "filter:all")}${button("Đạt, chưa vào nguồn", "filter:eligible")}${button("Chưa đạt", "filter:failed")}${can("canbo") ? button("Lập danh sách đã chọn", "propose", "primary") : ""}</div><div id="candidate-table"></div></section><section id="source-lists" role="tabpanel" aria-labelledby="tab-lists" hidden>` +
+    `<div class="filter-bar">${button("Tất cả", "filter:all")}${button("Đạt, chưa vào nguồn", "filter:eligible")}${button("Chưa đạt", "filter:failed")}${canStep("1.2") ? button("Lập danh sách đã chọn", "propose", "primary") : ""}</div><div id="candidate-table"></div></section><section id="source-lists" role="tabpanel" aria-labelledby="tab-lists" hidden>` +
     table(
       ["Mã", "Đợt", "Đơn vị", "Năm học", "Số HV", "Trạng thái", "Ý kiến", ""],
       lists.map((x) => [
@@ -343,10 +346,10 @@ async function renderSources() {
         esc(x.YKien),
         button("Chi tiết", `source-detail:${x.Id}`) +
           (x.TrangThaiDuyet !== 3
-            ? can("canbo")
+            ? canStep("1.2")
               ? button("Sửa", `source:${x.Id}`) +
                 button("Xóa", `delete:source-lists:${x.Id}`)
-              : can("chiuy")
+              : canStep("1.3")
                 ? button("Xét duyệt", `approve-source:${x.Id}`)
                 : ""
             : ""),
@@ -432,7 +435,7 @@ function fillCandidates(filter) {
   $("#candidate-table").innerHTML = table(
     ["Chọn", "Mã", "Họ tên", "Đơn vị", "Điểm", "Đánh giá", ""],
     rows.map((x) => [
-      can("canbo") && x.eligible && !x.TrongNguon
+      canStep("1.2") && x.eligible && !x.TrongNguon
         ? `<input type="checkbox" data-candidate value="${esc(x.MaHV)}" ${state.cache.selectedCandidates.has(x.MaHV) ? "checked" : ""} aria-label="Chọn ${esc(x.MaHV)}">`
         : "",
       esc(x.MaHV),

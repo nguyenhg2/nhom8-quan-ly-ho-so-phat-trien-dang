@@ -1,5 +1,3 @@
-"""Students, results, certificates and source lists."""
-
 from __future__ import annotations
 import re
 from datetime import date
@@ -26,6 +24,25 @@ from ..services.workflow import (
 from .auth import csrf, role, session
 
 router = APIRouter()
+
+
+@router.get("/api/units")
+def units(user: dict = Depends(session)):
+    query = "SELECT DISTINCT DonVi FROM HOCVIEN"
+    args = []
+    if user["MaNhom"] in ("canbo", "chiuy"):
+        query += " WHERE DonVi=?"
+        args.append(user["PhamViDonVi"])
+    elif user["MaNhom"] == "hocvien":
+        query += " WHERE MaHV=?"
+        args.append(user["MaHV"])
+    with connect() as connection:
+        return [
+            row[0]
+            for row in connection.cursor()
+            .execute(query + " ORDER BY DonVi", *args)
+            .fetchall()
+        ]
 
 
 @router.get("/api/certificates")
@@ -68,7 +85,6 @@ def submitted_codes(records: list) -> list[str]:
 
 
 def student_details(data: dict, current: dict | None = None) -> tuple:
-    """Validate editable identity fields; omitted fields retain their values."""
     current = current or {}
     name = str(data.get("HoTen", current.get("HoTen")) or "").strip()
 

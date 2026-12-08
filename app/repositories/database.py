@@ -57,10 +57,8 @@ def json_value(value):
 
 
 def vietnamese_name_order(column: str, direction: str = "ASC") -> str:
-    """Order by given name, then family name, then the full name."""
     if direction not in ("ASC", "DESC"):
         raise ValueError("Thứ tự sắp xếp không hợp lệ")
-    # Column names supplied here are fixed SQL identifiers from the callers.
     name = f"LTRIM(RTRIM({column}))"
     given = f"RIGHT({name},CHARINDEX(N' ',REVERSE({name})+N' ')-1)"
     family = f"LEFT({name},CHARINDEX(N' ',{name}+N' ')-1)"

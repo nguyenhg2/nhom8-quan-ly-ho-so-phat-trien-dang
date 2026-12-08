@@ -132,13 +132,17 @@ function showApp(user, csrf) {
   renderNav();
   navigate("account");
 }
+const pageLabel = (id) =>
+  id === "students" && state.user.MaNhom === "hocvien"
+    ? "Thông tin của tôi"
+    : navItems.find((item) => item[0] === id)?.[1] || id;
 function renderNav() {
   const nav = $("#nav");
   nav.innerHTML = navItems
     .filter((item) => item[3].includes(state.user.MaNhom))
     .map(
-      ([id, label, icon]) =>
-        `<button class="nav-link ${state.page === id ? "active" : ""}" data-page="${id}" type="button"><span class="nav-icon">${icon}</span>${label}</button>`,
+      ([id, , icon]) =>
+        `<button class="nav-link ${state.page === id ? "active" : ""}" data-page="${id}" type="button"><span class="nav-icon">${icon}</span>${pageLabel(id)}</button>`,
     )
     .join("");
 }
@@ -146,8 +150,7 @@ async function navigate(page) {
   state.page = page;
   renderNav();
   $(".sidebar").classList.remove("open");
-  $("#page-crumb").textContent =
-    navItems.find((item) => item[0] === page)?.[1] || page;
+  $("#page-crumb").textContent = pageLabel(page);
   $("#content").innerHTML = "<div class='empty'>Đang tải dữ liệu…</div>";
   try {
     await renderPage();
@@ -180,6 +183,7 @@ function button(label, action, cls = "secondary") {
 }
 
 async function renderPage() {
+  state.cache.steps = (await api("/api/meta")).steps;
   await (
     {
       account: renderAccount,

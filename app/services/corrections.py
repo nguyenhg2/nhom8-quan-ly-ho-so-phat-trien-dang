@@ -1,5 +1,3 @@
-"""Reviewed, field-specific amendments for records named in the report."""
-
 from __future__ import annotations
 
 import hashlib
@@ -9,7 +7,6 @@ from datetime import date
 from ..repositories.database import one_row
 from .workflow import audit, fail, student_row, value
 
-# Table and column names are constants; no request text is used as SQL syntax.
 TABLES = {
     "HOCVIEN": {
         "key": "MaHV",

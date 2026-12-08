@@ -1,5 +1,3 @@
-"""Run after the local server starts: python scripts/browser_smoke.py."""
-
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -7,6 +5,113 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 BASE = "http://127.0.0.1:8000"
+
+
+def login(page, username):
+    page.goto(BASE)
+    page.locator("[name=username]").fill(username)
+    page.locator("[name=password]").fill("Demo@12345")
+    page.get_by_role("button", name="Đăng nhập", exact=True).click()
+    page.get_by_role("heading", name="Đăng nhập - Tài khoản", exact=True).wait_for()
+
+
+def check_approval(page, playwright):
+    api = playwright.request.new_context(base_url=BASE)
+    identity = None
+    try:
+        csrf = api.post(
+            "/api/login", data=dict(username="canbo1", password="Demo@12345")
+        ).json()["csrf"]
+        year = page.evaluate("queryYear()")
+        candidates = api.get("/api/candidates?year=" + year).json()["items"]
+        candidate = next(x for x in candidates if x["eligible"] and not x["TrongNguon"])
+        result = api.post(
+            "/api/actions/1.2",
+            data=dict(
+                TenDot="Kiểm tra giao diện xét nguồn",
+                DonVi=candidate["DonVi"],
+                NamHoc=year,
+                NgayLap=page.evaluate("localToday()"),
+                MaHVList=candidate["MaHV"],
+            ),
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert result.status == 200, result.text()
+        identity = result.json()["list_id"]
+        page.locator(".nav-link[data-page=sources]").click()
+        page.locator('[data-action="source-tab:lists"]').click()
+        page.locator(f'[data-action="approve-source:{identity}"]').click()
+        form = page.locator("#modal-form")
+        form.get_by_text(candidate["HoTen"], exact=True).wait_for(state="visible")
+        assert (
+            page.get_by_role("dialog")
+            .get_by_text("Kiểm tra giao diện xét nguồn", exact=True)
+            .is_visible()
+        )
+        form.locator("[name=KetQua]").select_option("Yêu cầu điều chỉnh")
+        assert form.locator("[name=YKien]").evaluate("(x)=>x.required")
+        form.get_by_role("button", name="Lưu", exact=True).click()
+        assert form.locator("[name=YKien]").evaluate("(x)=>!x.validity.valid")
+        form.locator("[name=KetQua]").select_option("Thông qua")
+        assert not form.locator("[name=YKien]").evaluate("(x)=>x.required")
+        page.keyboard.press("Escape")
+    finally:
+        if identity:
+            record = next(
+                x for x in api.get("/api/source-lists").json() if x["Id"] == identity
+            )
+            removed = api.delete(
+                f"/api/source-lists/{identity}",
+                data=dict(PhienBan=record["PhienBan"]),
+                headers={"X-CSRF-Token": csrf},
+            )
+            assert removed.status == 200, removed.text()
+        api.dispose()
+
+
+def check_revoked_permission(admin, browser):
+    headers = {"X-CSRF-Token": admin.request.get(BASE + "/api/me").json()["csrf"]}
+    rights = admin.request.get(BASE + "/api/permissions").json()
+    original = next(
+        x["granted"] for x in rights if x["role"] == "canbo" and x["code"] == "1.1"
+    )
+    page = browser.new_page()
+    try:
+        result = admin.request.patch(
+            BASE + "/api/permissions/canbo/1.1",
+            data=dict(granted=False),
+            headers=headers,
+        )
+        assert result.status == 200, result.text()
+        login(page, "canbo1")
+        page.locator(".nav-link[data-page=sources]").click()
+        page.locator("#candidate-table").wait_for()
+        assert (
+            page.locator(
+                '[data-action="step:1.1"], [data-action="import:results"]'
+            ).count()
+            == 0
+        )
+        assert page.locator("[data-action=propose]").is_visible()
+        page.locator(".nav-link[data-page=students]").click()
+        page.locator('[data-action="results:202301201"]').click()
+        page.get_by_role("dialog").wait_for()
+        assert (
+            page.get_by_role("dialog")
+            .locator(
+                '[data-action^="result:"], [data-action^="delete:results:"], [data-action^="step:1.1:"]'
+            )
+            .count()
+            == 0
+        )
+    finally:
+        result = admin.request.patch(
+            BASE + "/api/permissions/canbo/1.1",
+            data=dict(granted=original),
+            headers=headers,
+        )
+        assert result.status == 200, result.text()
+        page.close()
 
 
 def run():
@@ -21,13 +126,7 @@ def run():
             page.on(
                 "response", lambda r: errors.append(r.url) if r.status >= 500 else None
             )
-            page.goto(BASE)
-            page.locator("[name=username]").fill(username)
-            page.locator("[name=password]").fill("Demo@12345")
-            page.get_by_role("button", name="Đăng nhập", exact=True).click()
-            page.get_by_role(
-                "heading", name="Đăng nhập - Tài khoản", exact=True
-            ).wait_for()
+            login(page, username)
             names = page.locator(".nav-link").evaluate_all(
                 "(xs)=>xs.map(x=>x.dataset.page)"
             )
@@ -40,6 +139,16 @@ def run():
                 "events",
                 "plans",
             }
+            expected = (
+                {"account", "students", "privacy"}
+                if username == "hocvien1"
+                else (
+                    {"account", "students", "audit"}
+                    if username == "admin"
+                    else {"account", "students", "sources", "reports", "privacy"}
+                )
+            )
+            assert set(names) == expected
             for name in names:
                 page.locator(f".nav-link[data-page={name}]").click()
                 page.wait_for_function(
@@ -127,6 +236,23 @@ def run():
                 page.screenshot(
                     path=str(output / "source-decisions.png"), full_page=True
                 )
+                pending = page.evaluate("""() => {
+                    const members=new Set(state.cache.sources.filter(x=>x.TrangThaiDuyet===3).flatMap(x=>(x.MaHVList||'').split(',')));
+                    return [...members].filter(code=>!state.cache.certificates.some(x=>x.MaHV===code));
+                }""")
+                page.locator('[data-action="step:1.4"]').click()
+                if pending:
+                    page.locator("#modal-form [name=MaHV]").wait_for()
+                    choices = page.locator(
+                        "#modal-form [name=MaHV] option"
+                    ).evaluate_all("(xs)=>xs.map(x=>x.value).filter(Boolean)")
+                    assert set(choices) == set(pending)
+                    page.keyboard.press("Escape")
+                else:
+                    page.wait_for_function(
+                        "document.querySelector('#toast').textContent.includes('Không có học viên trong nguồn chờ ghi nhận bồi dưỡng')"
+                    )
+                    assert page.locator("#modal-form").count() == 0
                 page.set_viewport_size({"width": 390, "height": 844})
                 page.screenshot(path=str(output / "source-mobile.png"), full_page=True)
                 page.locator(
@@ -142,6 +268,17 @@ def run():
                 page.screenshot(path=str(output / "detail-mobile.png"))
                 page.keyboard.press("Escape")
             if username == "hocvien1":
+                page.locator(".nav-link[data-page=students]").click()
+                page.get_by_role(
+                    "heading", name="Thông tin của tôi", exact=True
+                ).wait_for()
+                assert page.locator("#content tbody tr[data-table-row]").count() == 1
+                assert (
+                    page.locator(
+                        '[data-action^="student:"], [data-action^="delete:students:"]'
+                    ).count()
+                    == 0
+                )
                 page.locator(".nav-link[data-page=privacy]").click()
                 page.locator("[data-action=correction]").click()
                 form = page.locator("#modal-form")
@@ -162,7 +299,30 @@ def run():
                     form.locator("[name=NoiDungDeNghi]").get_attribute("type") == "date"
                 )
                 page.keyboard.press("Escape")
+            if username == "chiuy1":
+                check_approval(page, p)
+            if username == "tochuc1":
+                page.locator(".nav-link[data-page=sources]").click()
+                page.locator('[data-action="source-tab:settings"]').click()
+                page.locator('[data-action="plan:new"]').click()
+                choices = page.locator("#modal-form select[name=DonVi]")
+                assert "Hệ 3" in choices.inner_text()
+                page.keyboard.press("Escape")
             if username == "admin":
+                page.locator(".nav-link[data-page=account]").click()
+                page.locator('[data-action="user:new"]').click()
+                form = page.locator("#modal-form")
+                form.locator("[name=PhamViDonVi]").wait_for(state="visible")
+                assert form.locator("[name=MaHV]").is_hidden()
+                form.locator("[name=MaNhom]").select_option("hocvien")
+                assert form.locator("[name=PhamViDonVi]").is_hidden()
+                assert form.locator("[name=MaHV]").is_visible()
+                assert form.locator("[name=MaHV]").evaluate("(x)=>x.required")
+                form.locator("[name=MaNhom]").select_option("tochuc")
+                assert form.locator("[name=MaHV]").is_hidden()
+                assert form.locator("[name=PhamViDonVi]").is_hidden()
+                page.keyboard.press("Escape")
+                check_revoked_permission(page, browser)
                 page.locator(".nav-link[data-page=audit]").click()
                 page.get_by_role("heading", name="Nhật ký", exact=True).wait_for()
                 page.locator("tr").filter(has_text="admin").get_by_role(

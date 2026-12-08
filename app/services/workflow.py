@@ -1,5 +1,3 @@
-"""Source development rules and audit integrity."""
-
 from __future__ import annotations
 
 import hashlib

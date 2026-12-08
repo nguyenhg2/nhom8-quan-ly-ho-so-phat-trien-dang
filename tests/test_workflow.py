@@ -1,5 +1,3 @@
-"""Integration checks against a fresh, isolated local SQL Server database."""
-
 from __future__ import annotations
 
 import os
@@ -35,7 +33,6 @@ def clients():
         yield role_clients
         for client in role_clients.values():
             client.close()
-    # This unique name was created by this test module only.
     database = os.environ["HTTT_DB_NAME"]
     with connect("master", autocommit=True) as connection:
         cursor = connection.cursor()
@@ -364,6 +361,40 @@ def test_correction_targets_match_user_scope(clients):
     assert cb.get("/api/correction-targets?student=202201202").status_code == 403
     assert tc.get("/api/correction-targets?student=202201202").status_code == 200
     assert admin.get("/api/correction-targets?student=202301201").status_code == 403
+
+
+def test_unit_choices_and_correction_owner(clients):
+    cb, cy, tc, hv, admin = [
+        clients[key] for key in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
+    ]
+    assert ok(cb.get("/api/units")) == ["Đại đội 159, Tiểu đoàn 1"]
+    assert ok(hv.get("/api/units")) == ["Đại đội 159, Tiểu đoàn 1"]
+    assert "Hệ 3" in ok(tc.get("/api/units"))
+    assert ok(admin.get("/api/units")) == ok(tc.get("/api/units"))
+    identity = ok(
+        post(
+            cy,
+            "/api/corrections",
+            dict(
+                MaHV="202301201",
+                BangDuLieu="HOCVIEN",
+                KhoaBanGhi="202301201",
+                TruongDuLieu="KhoaHoc",
+                NoiDungDeNghi="K59A",
+                LyDo="Kiểm tra người duyệt",
+            ),
+        )
+    )["id"]
+    request = next(x for x in ok(cy.get("/api/corrections")) if x["Id"] == identity)
+    assert request["NguoiYeuCau"] == ok(cy.get("/api/me"))["user"]["Id"]
+    assert (
+        patch(
+            cy,
+            f"/api/corrections/{identity}",
+            dict(TrangThai="Chấp thuận", LyDoXuLy="Tự duyệt"),
+        ).status_code
+        == 403
+    )
 
 
 def test_standalone_sql_installer():

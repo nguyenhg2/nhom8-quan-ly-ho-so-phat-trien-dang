@@ -1,5 +1,3 @@
-"""Explain source eligibility and compare it with approved targets."""
-
 from datetime import date
 from ..repositories.database import all_rows, one_row
 from .workflow import REVIEW_RANK

@@ -1,5 +1,3 @@
-"""Build a standalone sqlcmd installer with schema and demo rows."""
-
 from __future__ import annotations
 
 import hashlib
@@ -61,7 +59,6 @@ def build() -> tuple[str, str]:
     def unit(group: int, cohort: int) -> str:
         return f"Đại đội {group}{cohort}, Tiểu đoàn {group}" if group else "Hệ 3"
 
-    # Fictional people and identifiers; unit labels follow the academy examples.
     profiles = [
         ("Nguyễn Minh Quân", "2004-02-18", 1, 59, "CNTT3"),
         ("Trần Quốc Bảo", "2004-07-09", 2, 58, "Đạn 1"),
