@@ -15,7 +15,7 @@ STEPS = [
         "role": "canbo",
         "fields": [
             field("MaHV", "Mã học viên"),
-            field("NamHoc", "Năm học", pattern=r"20\d{2}-20\d{2}", maxlength=9),
+            field("NamHoc", "Năm học", "select"),
             field("HocKy", "Học kỳ", "select", options=["1", "2"]),
             field(
                 "DiemTB",

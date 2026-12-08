@@ -94,8 +94,18 @@ def init_db() -> None:
             )
 
         upgrade_508(cursor)
+        run_script(cursor, ROOT / "db" / "academic_period.sql")
         if not cursor.execute("SELECT 1 FROM NGUOIDUNG").fetchone():
             run_script(cursor, ROOT / "db" / "demo_data.sql")
+
+
+def current_academic_period():
+    with connect() as connection:
+        return one_row(
+            connection.cursor().execute(
+                "SELECT NamHoc,HocKy FROM HOCKYHIENTAI WHERE Id=1"
+            )
+        )
 
 
 def upgrade_508(cursor):

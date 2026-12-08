@@ -197,7 +197,8 @@ def create_source(cursor, data: dict, user: dict) -> dict:
     day = as_date(data, "NgayLap", future=False)
     if not date(int(year[:4]), 9, 1) <= day <= date(int(year[5:]), 8, 31):
         fail("Ngày lập phải thuộc năm học đã chọn")
-    validate_source_candidates(cursor, codes, year, user, semester)
+    assessment = validate_source_candidates(cursor, codes, year, user, semester)
+    ending = assessment["periods"][0]
     name = text(data, "TenDot", 100)
     if cursor.execute(
         "SELECT 1 FROM DSNGUON WHERE DonVi=? AND NamHoc=? AND TenDot=?",
@@ -207,13 +208,15 @@ def create_source(cursor, data: dict, user: dict) -> dict:
     ).fetchone():
         fail("Tên đợt đã tồn tại trong đơn vị và năm học này", 409)
     cursor.execute(
-        "INSERT DSNGUON(TenDot,DonVi,NamHoc,NgayLap,HocKyXet,NguoiTao) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
+        "INSERT DSNGUON(TenDot,DonVi,NamHoc,NgayLap,HocKyXet,NguoiTao,NamHocKetQua,HocKyKetQua) OUTPUT inserted.Id VALUES(?,?,?,?,?,?,?,?)",
         name,
         unit,
         year,
         day,
         semester,
         user["TenDangNhap"],
+        ending["NamHoc"],
+        ending["HocKy"],
     )
     list_id = cursor.fetchone()[0]
     cursor.executemany(
@@ -225,11 +228,11 @@ def create_source(cursor, data: dict, user: dict) -> dict:
 
 
 def validate_source_candidates(
-    cursor, codes: list[str], year: str, user: dict, semester=1
+    cursor, codes: list[str], year: str, user: dict, semester=1, end_period=None
 ):
     from .source import assess
 
-    result = assess(cursor, year, user, semester=semester)
+    result = assess(cursor, year, user, semester=semester, end_period=end_period)
     by_code = {item["MaHV"]: item for item in result["items"]}
     for code in codes:
         if code not in by_code:
@@ -238,6 +241,7 @@ def validate_source_candidates(
             fail(f"{code}: {by_code[code]['LyDo']}")
         if by_code[code]["TrongNguon"]:
             fail(f"{code}: đã thuộc nguồn đã duyệt")
+    return result
 
 
 def approve_source(cursor, data: dict, user: dict) -> dict:
@@ -254,6 +258,7 @@ def approve_source(cursor, data: dict, user: dict) -> dict:
     if value(data, "KetQua") not in ("Thông qua", "Yêu cầu điều chỉnh"):
         fail("Kết quả xét danh sách nguồn không hợp lệ")
     status = 3 if value(data, "KetQua") == "Thông qua" else 2
+    ending = None
     if status == 3:
         codes = [
             r[0]
@@ -261,18 +266,30 @@ def approve_source(cursor, data: dict, user: dict) -> dict:
                 "SELECT MaHV FROM CT_DSNGUON WHERE DsNguonId=?", list_id
             ).fetchall()
         ]
-        period = row(cursor, "SELECT NamHoc,HocKyXet FROM DSNGUON WHERE Id=?", list_id)
-        validate_source_candidates(
-            cursor, codes, period["NamHoc"], user, period["HocKyXet"]
+        period = row(
+            cursor,
+            "SELECT NamHoc,HocKyXet,NamHocKetQua,HocKyKetQua FROM DSNGUON WHERE Id=?",
+            list_id,
         )
+        frozen = (
+            (period["NamHocKetQua"], period["HocKyKetQua"])
+            if period["NamHocKetQua"]
+            else None
+        )
+        assessment = validate_source_candidates(
+            cursor, codes, period["NamHoc"], user, period["HocKyXet"], frozen
+        )
+        ending = assessment["periods"][0]
     opinion = text(data, "YKien", 1000, False)
     if status == 2 and not opinion:
         fail("Cần nêu lý do điều chỉnh")
     cursor.execute(
-        "UPDATE DSNGUON SET TrangThaiDuyet=?, YKien=?, NgayDuyet=? WHERE Id=?",
+        "UPDATE DSNGUON SET TrangThaiDuyet=?, YKien=?, NgayDuyet=?,NamHocKetQua=COALESCE(?,NamHocKetQua),HocKyKetQua=COALESCE(?,HocKyKetQua) WHERE Id=?",
         status,
         opinion,
         date.today(),
+        ending["NamHoc"] if ending else None,
+        ending["HocKy"] if ending else None,
         list_id,
     )
     audit(
@@ -339,7 +356,7 @@ def save_result(cursor, student, data):
 def used_periods(cursor, student, approved_only=False):
     from .source import period_window
 
-    query = "SELECT d.NamHoc,d.HocKyXet FROM DSNGUON d JOIN CT_DSNGUON c ON c.DsNguonId=d.Id WHERE c.MaHV=?"
+    query = "SELECT COALESCE(d.NamHocKetQua,d.NamHoc),COALESCE(d.HocKyKetQua,d.HocKyXet) FROM DSNGUON d JOIN CT_DSNGUON c ON c.DsNguonId=d.Id WHERE c.MaHV=?"
     if approved_only:
         query += " AND d.TrangThaiDuyet=3"
     return {

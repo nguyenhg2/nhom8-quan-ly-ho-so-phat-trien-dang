@@ -2,6 +2,7 @@ import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from fastapi import HTTPException
+from ..repositories.database import current_academic_period
 
 REVIEW_RANK = {"Yếu": 0, "Trung bình": 1, "Khá": 2, "Tốt": 3, "Xuất sắc": 4}
 LABELS = {
@@ -122,6 +123,12 @@ def school_year(raw):
     return raw
 
 
+def completed_period(current=None):
+    current = current or current_academic_period()
+    start = int(current["NamHoc"][:4]) - (current["HocKy"] == 1)
+    return dict(NamHoc=f"{start}-{start+1}", HocKy=2 if current["HocKy"] == 1 else 1)
+
+
 def academic_grade(number):
     for minimum, label in (
         (3.6, "Xuất sắc"),
@@ -175,13 +182,16 @@ def checked_unit(unit, course):
     return unit
 
 
-def checked_result(data):
+def checked_result(data, latest=None):
     year = school_year(text(data, "NamHoc", 9))
-    if int(year[:4]) > date.today().year:
-        fail("Không nhập kết quả cho năm học chưa bắt đầu")
     semester = as_int(data, "HocKy")
     if semester not in (1, 2):
         fail("Học kỳ phải là 1 hoặc 2")
+    latest = latest or completed_period()
+    if (year, semester) > (latest["NamHoc"], latest["HocKy"]):
+        fail(
+            f"Học kỳ chưa kết thúc. Chỉ nhập đến HK{latest['HocKy']} năm {latest['NamHoc']}"
+        )
     point = score(data, "DiemTB")
     academic = academic_grade(point)
     supplied = text(data, "XepLoaiHT", 30, False)

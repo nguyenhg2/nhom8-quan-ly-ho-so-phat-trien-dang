@@ -1,6 +1,6 @@
 from datetime import date
 from ..repositories.database import all_rows, one_row
-from .validation import REVIEW_RANK, school_year, fail
+from .validation import REVIEW_RANK, school_year, fail, completed_period
 
 
 def period_window(year, semester):
@@ -19,8 +19,16 @@ def period_window(year, semester):
     return periods
 
 
-def assess(cursor, year, user, unit=None, semester=1):
-    periods = period_window(year, semester)
+def assess(cursor, year, user, unit=None, semester=1, end_period=None):
+    school_year(year)
+    if semester not in (1, 2):
+        fail("Học kỳ xét phải là 1 hoặc 2")
+    latest = completed_period()
+    limit = (latest["NamHoc"], latest["HocKy"])
+    ending = end_period or min((year, semester), limit)
+    if ending > limit:
+        fail("Danh sách đang sử dụng kết quả của học kỳ chưa kết thúc")
+    periods = period_window(*ending)
     if user["MaNhom"] in ("canbo", "chiuy"):
         unit = user["PhamViDonVi"]
     criteria = one_row(
@@ -170,9 +178,7 @@ def _pct(part: int, total: int) -> float:
 
 def build_report_data(cursor, year, user, unit=None, semester=1):
     result = assess(cursor, year, user, unit, semester)
-    scoped_unit = (
-        user["PhamViDonVi"] if user["MaNhom"] in ("canbo", "chiuy") else unit
-    )
+    scoped_unit = user["PhamViDonVi"] if user["MaNhom"] in ("canbo", "chiuy") else unit
     today = date.today().isoformat()
     criteria = result["criteria"]
     items = result["items"]

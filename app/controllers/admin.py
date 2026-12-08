@@ -7,13 +7,49 @@ from ..repositories.database import (
     transaction,
     vietnamese_name_order,
 )
-from ..services.validation import account_details, text
+from ..services.validation import account_details, text, school_year, as_int
 from ..services.security import password_hash
 from ..services.workflow import audit, fail, verify_audit, student_row
 from fastapi import APIRouter
 from .auth import csrf, role, session
 
 router = APIRouter()
+
+
+@router.get("/api/academic-period")
+def academic_period(user: dict = Depends(session)):
+    role(user, "quantri")
+    with connect() as connection:
+        year, semester = (
+            connection.cursor()
+            .execute("SELECT NamHoc,HocKy FROM HOCKYHIENTAI WHERE Id=1")
+            .fetchone()
+        )
+    return dict(NamHoc=year, HocKy=semester)
+
+
+@router.put("/api/academic-period")
+def change_academic_period(data: dict, user: dict = Depends(csrf)):
+    role(user, "quantri")
+    year = school_year(text(data, "NamHoc", 9))
+    semester = as_int(data, "HocKy")
+    if semester not in (1, 2):
+        fail("Học kỳ phải là 1 hoặc 2")
+    with transaction() as connection:
+        cursor = connection.cursor()
+        old_year, old_semester = cursor.execute(
+            "SELECT NamHoc,HocKy FROM HOCKYHIENTAI WITH (UPDLOCK,HOLDLOCK) WHERE Id=1"
+        ).fetchone()
+        position = int(year[:4]) * 2 + semester
+        previous = int(old_year[:4]) * 2 + old_semester
+        if position not in (previous, previous + 1):
+            fail("Chỉ được giữ kỳ hiện tại hoặc mở học kỳ liền sau")
+        if position != previous:
+            cursor.execute(
+                "UPDATE HOCKYHIENTAI SET NamHoc=?,HocKy=? WHERE Id=1", year, semester
+            )
+            audit(cursor, user, "UPDATE", "HOCKYHIENTAI", year, f"Học kỳ {semester}")
+    return dict(NamHoc=year, HocKy=semester)
 
 
 @router.get("/api/audit/users/{identity}/sessions")

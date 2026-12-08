@@ -53,6 +53,56 @@ def check_roster_filters(page):
     page.wait_for_function("state.cache.students.length===800")
 
 
+def check_years_follow_selected_student(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        login(page, "canboh3")
+        page.locator(".nav-link[data-page=sources]").click()
+        page.locator('[data-action="step:1.1"]').click()
+        form = page.locator("#modal-form")
+        form.wait_for()
+        students = form.locator("[name=MaHV]")
+        codes = students.locator("option").evaluate_all(
+            "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+        )
+        years = form.locator("[name=NamHoc]")
+        assert years.is_disabled()
+        students.select_option(next(code for code in codes if code.startswith("2022")))
+        assert years.locator("option").evaluate_all(
+            "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+        ) == ["2022-2023", "2023-2024", "2024-2025", "2025-2026"]
+        students.select_option(next(code for code in codes if code.startswith("2025")))
+        assert years.locator("option").evaluate_all(
+            "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+        ) == ["2025-2026"]
+        page.keyboard.press("Escape")
+
+        def fake_meta(route):
+            response = route.fetch()
+            data = response.json()
+            data["current_period"] = {"NamHoc": "2026-2027", "HocKy": 2}
+            data["completed_period"] = {"NamHoc": "2026-2027", "HocKy": 1}
+            route.fulfill(response=response, json=data)
+
+        page.route("**/api/meta", fake_meta)
+        page.locator('[data-action="step:1.1"]').click()
+        form = page.locator("#modal-form")
+        form.locator("[name=MaHV]").select_option(
+            next(code for code in codes if code.startswith("2025"))
+        )
+        form.locator("[name=NamHoc]").select_option("2026-2027")
+        assert form.locator("[name=HocKy] option").evaluate_all(
+            "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+        ) == ["1"]
+        form.locator("[name=NamHoc]").select_option("2025-2026")
+        assert form.locator("[name=HocKy] option").evaluate_all(
+            "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+        ) == ["1", "2"]
+        page.keyboard.press("Escape")
+    finally:
+        page.close()
+
+
 def check_picker(page, output):
     picker = page.locator(".student-picker")
     first = picker.locator(".student-option").first
@@ -290,6 +340,11 @@ def run():
                 )
                 assert page.locator("#modal-form select[name=MaHV]").count() == 0
                 assert page.locator("#modal-form [name=MaHV]").is_hidden()
+                year_select = page.locator("#modal-form select[name=NamHoc]")
+                assert year_select.locator("option").evaluate_all(
+                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+                ) == ["2023-2024", "2024-2025", "2025-2026"]
+                assert year_select.input_value() == "2025-2026"
                 point = page.locator("#modal-form [name=DiemTB]")
                 assert point.get_attribute("max") == "4"
                 assert (
@@ -416,7 +471,7 @@ def run():
                 )
                 invalid_csv = output / "invalid-results.csv"
                 invalid_csv.write_text(
-                    "MaHV,NamHoc,HocKy,DiemTB,XepLoaiRL\n202301213,2026-2027,1,4.5,Tốt\n",
+                    "MaHV,NamHoc,HocKy,DiemTB,XepLoaiRL\n202301213,2025-2026,1,4.5,Tốt\n",
                     encoding="utf-8-sig",
                 )
                 page.locator('[data-action="import:results"]').click()
@@ -506,6 +561,14 @@ def run():
                 page.keyboard.press("Escape")
             if username == "admin":
                 page.locator(".nav-link[data-page=account]").click()
+                page.locator('[data-action="academic-period"]').click()
+                period_form = page.locator("#modal-form")
+                assert period_form.locator("[name=KyHoc] option").evaluate_all(
+                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+                ) == ["2026-2027:1", "2026-2027:2"]
+                assert period_form.locator("input[type=date]").count() == 0
+                page.keyboard.press("Escape")
+                page.locator(".nav-link[data-page=account]").click()
                 page.locator('[data-action="user:new"]').click()
                 form = page.locator("#modal-form")
                 form.locator("[name=PhamViDonVi]").wait_for(state="visible")
@@ -544,6 +607,7 @@ def run():
                     "document.querySelectorAll('dialog[open]').length===0"
                 )
             page.close()
+        check_years_follow_selected_student(browser)
         assert not errors, errors
         browser.close()
     print("Six-module browser checks passed")

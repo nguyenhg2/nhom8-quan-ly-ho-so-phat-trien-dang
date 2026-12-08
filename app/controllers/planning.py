@@ -169,7 +169,19 @@ def export_report_excel(year: str, semester: int = 1, user: dict = Depends(sessi
             item["YKien"] or "—",
         ]
         for idx, item in enumerate(data["source_lists"], start=1)
-    ] or [["", "Chưa có đợt xét danh sách nguồn nào trong năm học này", "", "", "", "", "", "", ""]]
+    ] or [
+        [
+            "",
+            "Chưa có đợt xét danh sách nguồn nào trong năm học này",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+        ]
+    ]
 
     reason_rows = [
         [idx, item["LyDo"], item["SoHocVien"], _pct_text(item["TyLe"])]

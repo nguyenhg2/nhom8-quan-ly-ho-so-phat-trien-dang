@@ -17,6 +17,10 @@ Danh mục có lọc khóa/đơn vị, tìm trên toàn bộ dữ liệu và ph�
 
 Nút nghiệp vụ chỉ hiện khi vai trò được cấp quyền tương ứng. Form bồi dưỡng chỉ chọn học viên đã trong nguồn và chưa có giấy chứng nhận. Khi xét danh sách, chi ủy thấy tên đợt và học viên ngay trong popup; chọn yêu cầu điều chỉnh phải nhập lý do. Form tài khoản đổi các trường bắt buộc theo vai trò, có gợi ý đơn vị và danh sách học viên. Học viên sử dụng mục **Thông tin của tôi**.
 
+Năm học và học kỳ nhập kết quả là danh sách chọn theo từng học viên. Nếu admin đang mở HK1/2026-2027, học viên nhập ngũ 2023 chỉ chọn năm 2023-2024, 2024-2025, 2025-2026 (HK1 hoặc HK2). Khi admin mở HK2/2026-2027, được chọn thêm năm 2026-2027 nhưng chỉ có HK1. API và CSV cùng chặn kỳ chưa kết thúc. Bản ghi cũ của kỳ chưa kết thúc vẫn xem được và bị khóa sửa.
+
+Admin vào **Tài khoản → Học kỳ hiện tại → Chọn học kỳ**, chọn kỳ liền sau rồi áp dụng; không cần nhập ngày. Hệ thống ghi nhật ký người mở kỳ và chặn mở lùi/nhảy kỳ. Phải mở lần lượt HK1 → HK2 → HK1 năm tiếp theo.
+
 Nút **Thêm học viên** nằm cạnh nhập CSV trong danh mục. Khi nhập điểm từ popup của một học viên, tên học viên được cố định. Khi sửa điểm, mã học viên, năm học và học kỳ gắn với đúng bản ghi; API chặn chuyển sang đối tượng khác và chặn thêm trùng học kỳ.
 
 Giữ 4 bước báo cáo 1.1–1.4. Các luồng thẩm tra, kết nạp, dự bị, danh mục đảng viên, đồng bộ ngoại tuyến và sao lưu qua ứng dụng đã được bỏ khỏi phạm vi.
@@ -31,7 +35,7 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Mở http://127.0.0.1:8000. Lần đầu tạo **HTTT_NguonDang_Demo4**, khóa mã hóa và dữ liệu demo: **800 học viên, K58–K61 mỗi khóa đúng 200 người**, 4.720 kết quả học kỳ, 40 tài khoản, 17 kế hoạch đã duyệt, 34 danh sách nguồn, 17 giấy bồi dưỡng và 4 yêu cầu điều chỉnh đang chờ. Mỗi học viên có họ tên đầy đủ, ngày sinh, lớp, khóa và email giả lập. Có các trường hợp đủ điều kiện, thiếu một kỳ, một kỳ điểm thấp, đánh giá 508 thấp, rèn luyện chưa đạt, còn kỷ luật và điểm giảm.
+Mở http://127.0.0.1:8000. Lần đầu tạo **HTTT_NguonDang_Demo4**, khóa mã hóa và dữ liệu demo: **800 học viên, K58–K61 mỗi khóa đúng 200 người**, 3.920 kết quả học kỳ, 40 tài khoản, 17 kế hoạch đã duyệt, 26 danh sách nguồn, 13 giấy bồi dưỡng và 4 yêu cầu điều chỉnh đang chờ. Mỗi học viên có họ tên đầy đủ, ngày sinh, lớp, khóa và email giả lập. Có các trường hợp đủ điều kiện, thiếu một kỳ, một kỳ điểm thấp, đánh giá 508 thấp, rèn luyện chưa đạt, còn kỷ luật và điểm giảm.
 
 Máy chủ khác: đặt `HTTT_SQL_SERVER`, `HTTT_DB_NAME`, `HTTT_ODBC_DRIVER` trong `.env`. Kết nối dùng Windows Authentication. `.env` chứa khóa bí mật và không đưa lên Git.
 
@@ -43,7 +47,7 @@ Cài bằng SQL thay cho ứng dụng tự tạo:
 sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_NguonDang_Demo4 -i db\install_demo.sql
 ```
 
-Bộ cài dừng nếu CSDL đã tồn tại. Chạy lệnh tại thư mục gốc dự án; `install_demo.sql` dùng chung `schema.sql` và `demo_data.sql` qua SQLCMD. Tái xuất dữ liệu demo sau khi sửa bộ sinh: `python -m scripts.export_demo_sql`.
+Bộ cài dừng nếu CSDL đã tồn tại. Chạy lệnh tại thư mục gốc dự án; `install_demo.sql` dùng chung `schema.sql`, `academic_period.sql` và `demo_data.sql` qua SQLCMD. Tái xuất dữ liệu demo sau khi sửa bộ sinh: `python -m scripts.export_demo_sql`.
 
 ## Tài khoản demo
 
@@ -73,9 +77,9 @@ Người và mã đều giả lập. Mã HV có 9 chữ số bắt đầu bằng
 
 **Kết quả học tập** đo trên **thang 4 (0–4)**; **Đánh giá 508** đo trên **thang 10 (0–10)**. Cả hai cho phép tối đa 2 chữ số thập phân. Hệ thống tự suy ra xếp loại học tập: xuất sắc từ 3,60; giỏi từ 3,20; khá từ 2,50; trung bình từ 2,00; còn lại yếu.
 
-Xét **đúng 3 học kỳ liên tiếp gần nhất, tính đến kỳ đã chọn**. Ví dụ xét HK1 năm 2026-2027 sử dụng HK1/2026-2027, HK2/2025-2026 và HK1/2025-2026. Phải đủ cả 3 kỳ và **từng kỳ** đều đạt ngưỡng kết quả học tập, đánh giá 508, rèn luyện; thiếu kỳ nào thì không lấy kỳ cũ hơn thay thế. Tiêu chí demo là kết quả học tập ≥2,50/4, đánh giá 508 ≥6,25/10, rèn luyện từ Khá cho cả 3 kỳ. Loại người còn thời hạn kỷ luật. Popup đánh giá hiển thị từng kỳ và lý do chưa đạt.
+Xét **đúng 3 học kỳ liên tiếp đã kết thúc, tính đến kỳ đã chọn và giới hạn bởi kỳ hiện tại admin mở**. Ví dụ đang HK1/2026-2027 thì dùng HK2/2025-2026, HK1/2025-2026, HK2/2024-2025; mở HK2/2026-2027 thì dùng HK1/2026-2027, HK2/2025-2026, HK1/2025-2026. Phải đủ cả 3 kỳ và **từng kỳ** đều đạt ngưỡng kết quả học tập, đánh giá 508, rèn luyện; thiếu kỳ nào thì không lấy kỳ cũ hơn thay thế. Tiêu chí demo là kết quả học tập ≥2,50/4, đánh giá 508 ≥6,25/10, rèn luyện từ Khá cho cả 3 kỳ. Loại người còn thời hạn kỷ luật. Popup đánh giá hiển thị từng kỳ và lý do chưa đạt.
 
-Điểm trung bình 3 kỳ chỉ phục vụ hiển thị/sắp xếp gợi ý, không thay thế điều kiện đạt từng kỳ. Xếp gợi ý theo trung bình học tập, điểm đánh giá 508 thấp nhất, rèn luyện thấp nhất và mã HV; đánh dấu giảm trên 0,5 so với kỳ liền trước. Khi thông qua nguồn, cả 3 kỳ liên quan bị khóa sửa/xóa. Kỳ đang dùng trong danh sách chờ duyệt cũng không được xóa.
+Điểm trung bình 3 kỳ chỉ phục vụ hiển thị/sắp xếp gợi ý, không thay thế điều kiện đạt từng kỳ. Xếp gợi ý theo trung bình học tập, điểm đánh giá 508 thấp nhất, rèn luyện thấp nhất và mã HV; đánh dấu giảm trên 0,5 so với kỳ liền trước. Khi thông qua nguồn, cả 3 kỳ liên quan bị khóa sửa/xóa. Kỳ đang dùng trong danh sách chờ duyệt cũng không được xóa. Mốc kết quả được lưu theo từng danh sách để không tự thay đổi khi admin mở kỳ mới. Danh sách đã duyệt từ bản cũ giữ nguyên mốc kết quả lịch sử.
 
 Trong CSV và API, cột `DiemTB` là kết quả học tập, `DiemChiHuy` là đánh giá 508. Tên cột được giữ để các tệp CSV cũ tiếp tục sử dụng; giá trị phải đúng thang mới.
 

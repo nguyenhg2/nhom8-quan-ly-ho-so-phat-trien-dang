@@ -31,6 +31,7 @@ from ..services.validation import (
     text,
     checked_result,
     checked_unit,
+    completed_period,
 )
 
 router = APIRouter()
@@ -104,12 +105,13 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
                 "SELECT MaHV FROM HOCVIEN WHERE DonVi=?", user["PhamViDonVi"]
             ).fetchall()
         }
+        latest = completed_period()
         for number, item in enumerate(records, 1):
             try:
                 if not isinstance(item, dict):
                     fail("Dòng dữ liệu không hợp lệ")
                 code = student_code(text(item, "MaHV", 9))
-                result = checked_result(item)
+                result = checked_result(item, latest)
                 if code not in allowed:
                     fail("Không tìm thấy học viên trong đơn vị")
                 if int(result["NamHoc"][:4]) < int(code[:4]):
@@ -192,9 +194,11 @@ def student_results(code: str, user: dict = Depends(session)):
         )
         locked = used_periods(cursor, code, True)
         referenced = used_periods(cursor, code)
+        latest = completed_period()
         for record in rows:
             period = (record["NamHoc"], record["HocKy"])
-            record["DaKhoa"] = period in locked
+            record["KyDaKetThuc"] = period <= (latest["NamHoc"], latest["HocKy"])
+            record["DaKhoa"] = period in locked or not record["KyDaKetThuc"]
             record["ChoPhepXoa"] = period not in referenced
         audit(cursor, user, "VIEW_RESULTS", "HOCVIEN", code)
         return rows
@@ -406,12 +410,12 @@ def delete_result(identity: int, user: dict = Depends(csrf)):
 @router.get("/api/source-lists")
 def source_lists(user: dict = Depends(session)):
     role(user, "canbo", "chiuy", "tochuc")
-    query = "SELECT d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.HocKyXet,d.TrangThaiDuyet,d.YKien,d.PhienBan,COUNT(c.Id) AS SoHocVien,STRING_AGG(CONVERT(NVARCHAR(MAX),c.MaHV),N',') AS MaHVList FROM DSNGUON d LEFT JOIN CT_DSNGUON c ON c.DsNguonId=d.Id"
+    query = "SELECT d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.HocKyXet,d.NamHocKetQua,d.HocKyKetQua,d.TrangThaiDuyet,d.YKien,d.PhienBan,COUNT(c.Id) AS SoHocVien,STRING_AGG(CONVERT(NVARCHAR(MAX),c.MaHV),N',') AS MaHVList FROM DSNGUON d LEFT JOIN CT_DSNGUON c ON c.DsNguonId=d.Id"
     params = []
     if user["MaNhom"] != "tochuc":
         query += " WHERE d.DonVi=?"
         params.append(user["PhamViDonVi"])
-    query += " GROUP BY d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.HocKyXet,d.TrangThaiDuyet,d.YKien,d.PhienBan ORDER BY d.Id DESC"
+    query += " GROUP BY d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.HocKyXet,d.NamHocKetQua,d.HocKyKetQua,d.TrangThaiDuyet,d.YKien,d.PhienBan ORDER BY d.Id DESC"
     with connect() as connection:
         return all_rows(connection.cursor().execute(query, *params))
 
@@ -499,7 +503,7 @@ def edit_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
         version = bytes.fromhex(version_hex)
         current = one_row(
             cursor.execute(
-                "SELECT DonVi,NamHoc,HocKyXet,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK) WHERE Id=?",
+                "SELECT DonVi,NamHoc,HocKyXet,NamHocKetQua,HocKyKetQua,TrangThaiDuyet,PhienBan FROM DSNGUON WITH (UPDLOCK) WHERE Id=?",
                 identity,
             )
         )
@@ -509,16 +513,24 @@ def edit_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
             fail("Danh sách đã duyệt không thể sửa")
         if current["PhienBan"] != version_hex:
             fail("Danh sách đã được người khác cập nhật; hãy tải lại", 409)
-        validate_source_candidates(
-            cursor, codes, current["NamHoc"], user, current["HocKyXet"]
+        frozen = (
+            (current["NamHocKetQua"], current["HocKyKetQua"])
+            if current["NamHocKetQua"]
+            else None
         )
+        assessment = validate_source_candidates(
+            cursor, codes, current["NamHoc"], user, current["HocKyXet"], frozen
+        )
+        ending = assessment["periods"][0]
         cursor.execute("DELETE CT_DSNGUON WHERE DsNguonId=?", identity)
         cursor.executemany(
             "INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(?,?)",
             [(identity, code) for code in codes],
         )
         cursor.execute(
-            "UPDATE DSNGUON SET TrangThaiDuyet=0,YKien=NULL,NgayDuyet=NULL WHERE Id=? AND PhienBan=?",
+            "UPDATE DSNGUON SET TrangThaiDuyet=0,YKien=NULL,NgayDuyet=NULL,NamHocKetQua=?,HocKyKetQua=? WHERE Id=? AND PhienBan=?",
+            ending["NamHoc"],
+            ending["HocKy"],
             identity,
             version,
         )
@@ -563,13 +575,35 @@ def delete_source_list(identity: int, data: dict, user: dict = Depends(csrf)):
 
 @router.get("/api/candidates")
 def candidates(
-    year: str, unit: str | None = None, semester: int = 1, user: dict = Depends(session)
+    year: str,
+    unit: str | None = None,
+    semester: int = 1,
+    source: int | None = None,
+    user: dict = Depends(session),
 ):
     role(user, "canbo", "chiuy", "tochuc")
     from ..services.source import assess
 
     with connect() as connection:
-        return assess(connection.cursor(), year, user, unit, semester)
+        cursor = connection.cursor()
+        frozen = None
+        if source is not None:
+            record = one_row(
+                cursor.execute(
+                    "SELECT NamHoc,HocKyXet,DonVi,NamHocKetQua,HocKyKetQua FROM DSNGUON WHERE Id=?",
+                    source,
+                )
+            )
+            if (
+                not record
+                or user["MaNhom"] != "tochuc"
+                and record["DonVi"] != user["PhamViDonVi"]
+            ):
+                fail("Không tìm thấy danh sách trong đơn vị", 404)
+            year, semester, unit = record["NamHoc"], record["HocKyXet"], record["DonVi"]
+            if record["NamHocKetQua"]:
+                frozen = (record["NamHocKetQua"], record["HocKyKetQua"])
+        return assess(cursor, year, user, unit, semester, frozen)
 
 
 @router.post("/api/actions/{code}")

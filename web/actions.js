@@ -221,6 +221,15 @@ function form(title, fields, path, method = "POST", extra = {}) {
     send(path, { ...extra, ...values }, method),
   );
 }
+function resultYears(studentCode, lastYear) {
+  if (!studentCode) return [];
+  const first = Number(studentCode.slice(0, 4)),
+    last = Number(lastYear.slice(0, 4));
+  return Array.from(
+    { length: Math.max(0, last - first + 1) },
+    (_, i) => `${first + i}-${first + i + 1}`,
+  );
+}
 async function openStep(code, extra = {}) {
   const meta = await api("/api/meta");
   const step = meta.steps.find((x) => x.code === code);
@@ -270,6 +279,13 @@ async function openStep(code, extra = {}) {
         label: `${x.HoTen} · ${x.MaHV}`,
       }));
     }
+    if (code === "1.1" && x.name === "NamHoc" && !editingResult) {
+      item.type = "select";
+      item.options = resultYears(boundCode, meta.completed_period.NamHoc);
+      item.value = item.options.includes(item.value)
+        ? item.value
+        : item.options.at(-1) || "";
+    }
     if (editingResult && ["NamHoc", "HocKy"].includes(x.name))
       item.type = "hidden";
     if (code === "1.2" && ["NamHoc", "HocKyXet"].includes(x.name))
@@ -311,6 +327,47 @@ async function openStep(code, extra = {}) {
       return result;
     },
   );
+  if (code === "1.1" && !editingResult) {
+    const studentInput = dialog.querySelector("[name=MaHV]");
+    const yearInput = dialog.querySelector("[name=NamHoc]");
+    const semesterInput = dialog.querySelector("[name=HocKy]");
+    const updateSemesters = () => {
+      const previous = semesterInput.value;
+      const max =
+        yearInput.value === meta.completed_period.NamHoc
+          ? meta.completed_period.HocKy
+          : 2;
+      semesterInput.innerHTML =
+        '<option value="">Chọn học kỳ…</option>' +
+        Array.from(
+          { length: max },
+          (_, i) => `<option value="${i + 1}">Học kỳ ${i + 1}</option>`,
+        ).join("");
+      semesterInput.value = Number(previous) <= max ? previous : "";
+    };
+    const updateYears = () => {
+      const previous = yearInput.value,
+        years = resultYears(studentInput.value, meta.completed_period.NamHoc);
+      yearInput.innerHTML =
+        '<option value="">Chọn năm học…</option>' +
+        years
+          .map((year) => `<option value="${year}">${year}</option>`)
+          .join("");
+      yearInput.value = years.includes(previous)
+        ? previous
+        : years.at(-1) || "";
+      yearInput.disabled = !years.length;
+      dialog.querySelector("button[type=submit]").disabled = !years.length;
+      dialog.querySelector("#modal-error").textContent =
+        studentInput.value && !years.length
+          ? "Học viên chưa có học kỳ đã kết thúc để nhập kết quả."
+          : "";
+      updateSemesters();
+    };
+    studentInput.addEventListener("change", updateYears);
+    yearInput.addEventListener("change", updateSemesters);
+    updateYears();
+  }
   if (code === "1.2")
     dialog.querySelector(".modal-body").insertAdjacentHTML(
       "afterbegin",
@@ -354,6 +411,38 @@ async function handleAction(action) {
         row.querySelector("input").checked = id === "select";
     });
     return updatePickerCount(picker);
+  }
+  if (name === "academic-period") {
+    const current = state.cache.currentPeriod;
+    const next =
+      current.HocKy === 1
+        ? { NamHoc: current.NamHoc, HocKy: 2 }
+        : {
+            NamHoc: `${Number(current.NamHoc.slice(0, 4)) + 1}-${Number(current.NamHoc.slice(5)) + 1}`,
+            HocKy: 1,
+          };
+    return modal(
+      "Chọn học kỳ hiện tại",
+      "",
+      [
+        field(
+          "KyHoc",
+          "Học kỳ",
+          "select",
+          `${current.NamHoc}:${current.HocKy}`,
+          true,
+          [current, next].map((p) => ({
+            value: `${p.NamHoc}:${p.HocKy}`,
+            label: `Học kỳ ${p.HocKy} · ${p.NamHoc}`,
+          })),
+        ),
+      ],
+      "Áp dụng",
+      (values) => {
+        const [NamHoc, HocKy] = values.KyHoc.split(":");
+        return send("/api/academic-period", { NamHoc, HocKy }, "PUT");
+      },
+    );
   }
   if (name === "filter") return fillCandidates(id);
   if (name === "source-tab") return selectSourceTab(id);
@@ -669,10 +758,11 @@ async function handleAction(action) {
     return;
   }
   if (name === "csv-template") {
+    const meta = await api("/api/meta");
     const sample =
       id === "students"
         ? "MaHV,HoTen,NgaySinh,Lop,KhoaHoc,Email\r\n202301134,Nguyễn Minh Anh,2004-05-20,CNTT3,K59,hv202301134@example.test\r\n"
-        : `MaHV,NamHoc,HocKy,DiemTB,XepLoaiRL,DiemChiHuy,KyLuatDen\r\n202301201,${queryYear()},${querySemester()},3.2,Tốt,7.75,\r\n`;
+        : `MaHV,NamHoc,HocKy,DiemTB,XepLoaiRL,DiemChiHuy,KyLuatDen\r\n202301201,${meta.completed_period.NamHoc},${meta.completed_period.HocKy},3.2,Tốt,7.75,\r\n`;
     const url = URL.createObjectURL(
       new Blob(["\ufeff" + sample], { type: "text/csv;charset=utf-8" }),
     );

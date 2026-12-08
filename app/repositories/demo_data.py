@@ -124,7 +124,7 @@ def demo_rows():
             )
     results = []
     active = []
-    recent = [("2026-2027", 1), ("2025-2026", 2), ("2025-2026", 1)]
+    recent = [("2025-2026", 2), ("2025-2026", 1), ("2024-2025", 2)]
     original_scores = [
         3.28,
         3.04,
@@ -156,10 +156,8 @@ def demo_rows():
             case = 8
         if case == 7:
             active.append(code)
-        for year in range(int(code[:4]), 2027):
+        for year in range(int(code[:4]), 2026):
             for semester in (1, 2):
-                if year == 2026 and semester == 2:
-                    continue
                 period = (f"{year}-{year+1}", semester)
                 if case == 4 and period == recent[1]:
                     continue

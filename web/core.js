@@ -68,7 +68,12 @@ const navItems = [
   ["sources", "Nguồn phát triển Đảng", "◇", ["canbo", "chiuy", "tochuc"]],
   ["reports", "Báo cáo thống kê", "▥", ["canbo", "chiuy", "tochuc"]],
   ["audit", "Nhật ký", "▤", ["quantri"]],
-  ["privacy", "Yêu cầu điều chỉnh", "✦", ["canbo", "chiuy", "tochuc", "hocvien"]],
+  [
+    "privacy",
+    "Yêu cầu điều chỉnh",
+    "✦",
+    ["canbo", "chiuy", "tochuc", "hocvien"],
+  ],
 ];
 
 async function api(path, options = {}) {
@@ -187,7 +192,9 @@ function button(label, action, cls = "secondary") {
 }
 
 async function renderPage() {
-  state.cache.steps = (await api("/api/meta")).steps;
+  const meta = await api("/api/meta");
+  state.cache.steps = meta.steps;
+  state.cache.currentPeriod = meta.current_period;
   await (
     {
       account: renderAccount,

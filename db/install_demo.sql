@@ -11,6 +11,7 @@ GO
 USE [$(DatabaseName)];
 GO
 :r db/schema.sql
+:r db/academic_period.sql
 DECLARE @secret NVARCHAR(100)=CONVERT(NVARCHAR(36),NEWID())+CONVERT(NVARCHAR(36),NEWID());
 EXEC(N'CREATE MASTER KEY ENCRYPTION BY PASSWORD = ''' + @secret + N'''');
 GO

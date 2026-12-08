@@ -75,6 +75,7 @@ const auditLabels = {
   1.3: "Xét danh sách nguồn",
   1.4: "Ghi nhận bồi dưỡng",
   NGUOIDUNG: "Tài khoản",
+  HOCKYHIENTAI: "Học kỳ hiện tại",
   HOCVIEN: "Học viên",
   KETQUAHTRL: "Kết quả học tập",
   DSNGUON: "Danh sách nguồn",
@@ -199,6 +200,10 @@ function showSource(id) {
     detailList([
       ["Đơn vị", x.DonVi],
       ["Kỳ xét", `HK${x.HocKyXet} · ${x.NamHoc}`],
+      [
+        "Kỳ kết quả cuối",
+        `HK${x.HocKyKetQua || x.HocKyXet} · ${x.NamHocKetQua || x.NamHoc}`,
+      ],
       ["Ngày lập", dateText(x.NgayLap)],
       ["Trạng thái", statusName[x.TrangThaiDuyet]],
       ["Ý kiến chi ủy", x.YKien || "—"],
@@ -233,8 +238,10 @@ function showCorrection(id, existing = null) {
     );
   state.cache.correctionId = id;
 }
-const queryYear = () => state.cache.year || currentSchoolYear();
-const querySemester = () => Number(state.cache.semester || 1);
+const queryYear = () =>
+  state.cache.year || state.cache.currentPeriod?.NamHoc || currentSchoolYear();
+const querySemester = () =>
+  Number(state.cache.semester || state.cache.currentPeriod?.HocKy || 1);
 const periodQuery = () =>
   new URLSearchParams({ year: queryYear(), semester: querySemester() });
 const yearControl = () =>
@@ -368,12 +375,14 @@ async function showResults(code, existing = null) {
         x.DiemChiHuy ?? "—",
         esc(x.XepLoaiHT),
         esc(x.XepLoaiRL),
-        x.DaKhoa
-          ? pill("Đã khóa")
-          : canStep("1.1")
-            ? button("Sửa", `result:${x.Id}`) +
-              (x.ChoPhepXoa ? button("Xóa", `delete:results:${x.Id}`) : "")
-            : "",
+        !x.KyDaKetThuc
+          ? pill("Học kỳ chưa kết thúc")
+          : x.DaKhoa
+            ? pill("Đã khóa")
+            : canStep("1.1")
+              ? button("Sửa", `result:${x.Id}`) +
+                (x.ChoPhepXoa ? button("Xóa", `delete:results:${x.Id}`) : "")
+              : "",
       ]),
     );
   if (existing?.isConnected)
@@ -661,7 +670,10 @@ async function renderReports() {
     `<div class="filter-bar"><a class="button primary" href="/api/reports/export-excel?${periodQuery()}" download>Xuất Excel (.xls)</a></div>` +
     `<div class="card section-card">${detailList([
       ["Phạm vi đơn vị", data.meta.PhamViDonVi],
-      ["Kỳ báo cáo", `Học kỳ ${data.meta.HocKyXet} · Năm học ${data.meta.NamHoc}`],
+      [
+        "Kỳ báo cáo",
+        `Học kỳ ${data.meta.HocKyXet} · Năm học ${data.meta.NamHoc}`,
+      ],
       ["3 học kỳ đánh giá", periodsText],
       ["Tiêu chí áp dụng", criteriaText],
       ["Người lập", data.meta.NguoiLap],
@@ -782,12 +794,14 @@ async function renderAccount() {
     ) +
     `<div class="card section-card">${esc(state.user.HoTen)} · ${esc(roleName[state.user.MaNhom])} · ${esc(state.user.PhamViDonVi || "Toàn hệ thống")}</div>`;
   if (!can("quantri")) return;
-  const [users, rights] = await Promise.all([
+  const [users, rights, period] = await Promise.all([
     api("/api/users"),
     api("/api/permissions"),
+    api("/api/academic-period"),
   ]);
-  Object.assign(state.cache, { users, rights });
+  Object.assign(state.cache, { users, rights, currentPeriod: period });
   $("#content").innerHTML +=
+    `<section class="card section-card"><h2>Học kỳ hiện tại</h2><p>HK${period.HocKy} · ${esc(period.NamHoc)}</p>${button("Chọn học kỳ", "academic-period")}</section>` +
     "<h2>Tài khoản</h2>" +
     button("Tạo tài khoản", "user:new") +
     table(
@@ -827,7 +841,10 @@ async function renderPrivacy() {
   const rows = await api("/api/corrections");
   state.cache.corrections = rows;
   $("#content").innerHTML =
-    heading("Yêu cầu điều chỉnh", button("Gửi yêu cầu điều chỉnh", "correction")) +
+    heading(
+      "Yêu cầu điều chỉnh",
+      button("Gửi yêu cầu điều chỉnh", "correction"),
+    ) +
     table(
       ["Mã", "Học viên", "Nội dung điều chỉnh", "Trạng thái", ""],
       rows.map((x) => [

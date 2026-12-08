@@ -143,11 +143,11 @@ def build_seed() -> str:
     ]
     if active:
         data_parts.append(
-            "UPDATE KETQUAHTRL SET KyLuatDen=DATEADD(DAY,30,CONVERT(date,GETDATE())) WHERE NamHoc=N'2026-2027' AND HocKy=1 AND MaHV IN ("
+            "UPDATE KETQUAHTRL SET KyLuatDen=DATEADD(DAY,30,CONVERT(date,GETDATE())) WHERE NamHoc=N'2025-2026' AND HocKy=2 AND MaHV IN ("
             + ",".join(q(x) for x in active)
             + ");"
         )
-    recent = {("2026-2027", 1), ("2025-2026", 2), ("2025-2026", 1)}
+    recent = {("2025-2026", 2), ("2025-2026", 1), ("2024-2025", 2)}
     eligible = []
     for student in students:
         rows = [x for x in results if x[0] == student[0] and (x[1], x[2]) in recent]
@@ -180,7 +180,11 @@ def build_seed() -> str:
                 [("Kế hoạch nguồn 2026-2027", "2026-2027", name, 12, 3, "tochuc1")],
             )
         )
+        if not approved:
+            continue
         for offset, members in enumerate((approved, draft)):
+            if not members:
+                continue
             identity = index * 2 + offset + 1
             status = 3 if offset == 0 else 2 if index % 3 == 0 else 0
             opinion = "Bổ sung kết quả, kiểm tra lại danh sách" if status == 2 else None
@@ -194,6 +198,8 @@ def build_seed() -> str:
                         "DonVi",
                         "NamHoc",
                         "HocKyXet",
+                        "NamHocKetQua",
+                        "HocKyKetQua",
                         "NgayLap",
                         "TrangThaiDuyet",
                         "NgayDuyet",
@@ -211,6 +217,8 @@ def build_seed() -> str:
                             name,
                             "2026-2027",
                             1,
+                            "2025-2026",
+                            2,
                             day,
                             status,
                             day if status in (2, 3) else None,

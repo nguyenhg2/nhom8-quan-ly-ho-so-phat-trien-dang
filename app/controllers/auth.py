@@ -4,7 +4,12 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, Request, Response
 from pydantic import BaseModel, Field
-from ..repositories.database import connect, one_row, transaction
+from ..repositories.database import (
+    connect,
+    one_row,
+    transaction,
+    current_academic_period,
+)
 from ..services.security import (
     expiry,
     new_token,
@@ -14,6 +19,7 @@ from ..services.security import (
 )
 from ..models.steps import STEP_BY_CODE, STEPS
 from ..services.workflow import audit, fail
+from ..services.validation import completed_period
 from fastapi import APIRouter
 
 router = APIRouter()
@@ -203,7 +209,10 @@ def meta(user: dict = Depends(session)):
             .execute("SELECT MaQuyen FROM PHANQUYEN WHERE MaNhom=?", user["MaNhom"])
             .fetchall()
         }
+    period = current_academic_period()
     return {
+        "current_period": period,
+        "completed_period": completed_period(period),
         "steps": [
             step
             for step in STEPS
