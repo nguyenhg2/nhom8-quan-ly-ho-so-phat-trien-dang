@@ -88,13 +88,14 @@ Kiểm thử tích hợp tạo CSDL riêng rồi xóa sau khi chạy. Bài kiể
 
 Mã được chia theo các lớp tương ứng với BaseCore, nhưng giữ Python/FastAPI để cách chạy không đổi:
 
-| Lớp | Thư mục | Trách nhiệm |
-|---|---|---|
-| Controller | `app/controllers/` | Nhận yêu cầu HTTP, kiểm tra phiên và quyền, trả kết quả API |
-| Service | `app/services/` | Quy tắc nghiệp vụ của 23 bước, điều chỉnh, bảo mật và sao lưu |
-| Model | `app/models/` | Định nghĩa các bước, vai trò và trường nhập dùng chung |
-| Repository | `app/repositories/` | Kết nối SQL Server, lưu lý lịch và dữ liệu mẫu |
-| View | `web/` | `pages.js` dựng trang, `actions.js` xử lý thao tác, `core.js` giữ trạng thái và gọi API |
+| Lớp | BaseCore tham chiếu | Thư mục dự án | Trách nhiệm |
+|---|---|---|---|
+| Controller | `BaseCore.APIService/Controllers/` | `app/controllers/` | Nhận HTTP, kiểm tra phiên và quyền, trả API |
+| Service | `BaseCore.Services/` | `app/services/` | Quy tắc nghiệp vụ, điều chỉnh, bảo mật và sao lưu |
+| Model | `BaseCore.Entities/`, `BaseCore.DTO/` | `app/models/` | Định nghĩa bước, vai trò và trường nhập dùng chung |
+| Repository | `BaseCore.Repository/` | `app/repositories/` | Truy cập SQL Server và dữ liệu hồ sơ |
+| View | `BaseCore.WebClient/` | `web/` | Dựng trang, xử lý thao tác và gọi API |
+| Tests | `BaseCore.UnitTest/` | `tests/` | Kiểm thử nghiệp vụ và quyền truy cập |
 
 `app/main.py` khởi động ứng dụng. `db/schema.sql` là lược đồ gốc; thay đổi tiếp theo phải tạo tệp SQL đánh số mới trong `db/migrations/`, không sửa migration đã áp dụng. `tests/` chứa kiểm thử tích hợp; `scripts/` chứa kiểm tra trình duyệt và bảo trì. Dữ liệu, bản sao lưu và `.env` được loại khỏi Git.
 

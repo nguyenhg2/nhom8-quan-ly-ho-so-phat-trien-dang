@@ -264,6 +264,17 @@ def test_complete_case_and_controls(clients):
         "HinhThucKyLuat" not in item
         for item in ok(chiuy.get(f"/api/cases/{target}"))["results"]
     )
+    result_id = next(
+        item["Id"]
+        for item in ok(tochuc.get(f"/api/cases/{target}"))["results"]
+        if item.get("HinhThucKyLuat") == "Khiển trách thử"
+    )
+    result_url = f"/api/cases/{target}/documents/KETQUAHTRL/{result_id}/print"
+    assert "Khiển trách thử" in tochuc.get(result_url).text
+    assert "Khiển trách thử" not in chiuy.get(result_url).text
+    assert canbo.get(result_url).status_code == 200
+    assert hocvien.get(result_url).status_code == 403
+    assert admin.get(result_url).status_code == 403
     with connect() as connection:
         assert (
             connection.cursor()

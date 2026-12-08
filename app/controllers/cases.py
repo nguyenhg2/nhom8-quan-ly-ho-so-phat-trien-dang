@@ -147,7 +147,9 @@ def case_detail(code: str, user: dict = Depends(session)):
                 for item in amendments
                 if item["BangDuLieu"] in ("HOCVIEN", "DSNGUON")
             ]
-        result_fields = "NamHoc,HocKy,DiemTB,XepLoaiHT,XepLoaiRL,KyLuatDen"
+        result_fields = (
+            "Id,NamHoc,HocKy,DiemTB,DiemChiHuy,XepLoaiHT,XepLoaiRL,KyLuatDen"
+        )
         if user["MaNhom"] == "tochuc":
             result_fields += ",CONVERT(NVARCHAR(MAX),DECRYPTBYKEY(HinhThucKyLuat,1,CONVERT(VARBINARY(128),MaHV))) AS HinhThucKyLuat"
             cursor.execute(
@@ -260,6 +262,7 @@ def close_non_admission(code: str, data: dict, user: dict = Depends(csrf)):
 
 
 DOCUMENT_TITLES = {
+    "KETQUAHTRL": "Kết quả học tập, rèn luyện",
     "GIAYCNBD": "Giấy chứng nhận bồi dưỡng",
     "DONXIN": "Đơn xin vào Đảng",
     "LYLICH": "Lý lịch người xin vào Đảng",
@@ -279,6 +282,14 @@ DOCUMENT_TITLES = {
     "QUYETDINH": "Quyết định của Đảng ủy Học viện",
 }
 DOCUMENT_LABELS = {
+    "NamHoc": "Năm học",
+    "HocKy": "Học kỳ",
+    "DiemTB": "Điểm trung bình",
+    "DiemChiHuy": "Điểm năng lực chỉ huy",
+    "XepLoaiHT": "Xếp loại học tập",
+    "XepLoaiRL": "Xếp loại rèn luyện",
+    "KyLuatDen": "Kỷ luật đến ngày",
+    "HinhThucKyLuat": "Hình thức kỷ luật",
     "SoGiay": "Số giấy",
     "SoNQ": "Số nghị quyết",
     "SoPhieu": "Số phiếu",
@@ -326,7 +337,9 @@ def print_case_document(
     code: str, table: str, identity: int, user: dict = Depends(session)
 ):
     detail = case_detail(code, user)
-    if table == "QUYETDINH" and user["MaNhom"] != "canbo":
+    if table == "KETQUAHTRL":
+        records = detail["results"]
+    elif table == "QUYETDINH" and user["MaNhom"] != "canbo":
         records = detail["decisions"]
     elif table in CASE_READ[user["MaNhom"]]:
         records = detail["steps"][table]
