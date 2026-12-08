@@ -1096,6 +1096,22 @@ def test_complete_case_and_controls(clients):
         )
     )
     assert ok(tochuc.get(f"/api/cases/{target}"))["status"] == "Đảng viên chính thức"
+    complete = ok(tochuc.get(f"/api/cases/{target}"))
+    for table, records in complete["steps"].items():
+        for record in records:
+            assert (
+                tochuc.get(
+                    f"/api/cases/{target}/documents/{table}/{record['Id']}/print"
+                ).status_code
+                == 200
+            )
+    for decision in complete["decisions"]:
+        assert (
+            tochuc.get(
+                f"/api/cases/{target}/documents/QUYETDINH/{decision['Id']}/print"
+            ).status_code
+            == 200
+        )
     report = ok(
         post(
             tochuc,
