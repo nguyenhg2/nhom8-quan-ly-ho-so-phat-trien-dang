@@ -1,5 +1,7 @@
 # Quản lý nguồn phát triển Đảng · Nhóm 8
 
+[Mục lục các trang frontend theo tài khoản](FRONTEND_MAP.md)
+
 FastAPI, SQL Server 2022, JavaScript thuần. Các mô đun của ứng dụng:
 
 | Mô đun | Chức năng |
