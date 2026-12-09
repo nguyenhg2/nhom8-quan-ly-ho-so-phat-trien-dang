@@ -26,7 +26,8 @@ def find_student(page, code):
 def check_roster_filters(page):
     page.locator(".nav-link[data-page=students]").click()
     page.locator("[data-paged=students]").wait_for()
-    assert "/ 800 học viên" in page.locator(".pagination").inner_text()
+    total = len(page.request.get(BASE + "/api/students").json())
+    assert f"/ {total} học viên" in page.locator(".pagination").inner_text()
     assert page.locator("tbody tr[data-table-row]").count() == 25
     roster = page.request.get(BASE + "/api/students").json()
     codes = sorted(x["MaHV"] for x in roster)
@@ -50,7 +51,7 @@ def check_roster_filters(page):
     assert codes[-1] in page.locator("tbody").inner_text()
     form.locator("[name=search]").fill("")
     form.get_by_role("button", name="Tìm kiếm", exact=True).click()
-    page.wait_for_function("state.cache.students.length===800")
+    page.wait_for_function("n=>state.cache.students.length===n", arg=total)
 
 
 def check_years_follow_selected_student(browser):
@@ -138,7 +139,11 @@ def check_single_student(page):
         form.locator("[name=MaHV]").fill(code)
         form.locator("[name=HoTen]").fill("Nguyễn Minh Phúc")
         form.locator("[name=NgaySinh]").fill("2004-05-20")
-        form.locator("[name=Lop]").fill("CNTT3")
+        assert form.locator("select[name=Lop]").is_visible()
+        assert form.locator("[name=Lop] option").evaluate_all(
+            "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+        ) == ["CNTT1", "CNTT2", "CNTT3"]
+        form.locator("[name=Lop]").select_option("CNTT3")
         form.locator("[name=KhoaHoc]").select_option("K59")
         form.get_by_role("button", name="Lưu", exact=True).click()
         form.wait_for(state="detached")
@@ -148,11 +153,11 @@ def check_single_student(page):
             "dialog", name="Sửa thông tin của Nguyễn Minh Phúc", exact=True
         ).wait_for()
         assert page.locator("#modal-form [name=MaHV]").count() == 0
-        page.locator("#modal-form [name=Lop]").fill("CNTT3")
+        page.locator("#modal-form [name=Lop]").select_option("CNTT2")
         page.locator("#modal-form button[type=submit]").click()
         page.locator("#modal-form").wait_for(state="detached")
         row = page.locator("tr").filter(has_text=code)
-        assert "CNTT3" in row.inner_text()
+        assert "CNTT2" in row.inner_text()
         messages = []
 
         def accept(dialog):
@@ -542,6 +547,11 @@ def run():
                     ).count()
                     == 0
                 )
+                form.locator("[name=target]").select_option("student:202301201:Lop")
+                assert form.locator("select[name=NoiDungDeNghi]").is_visible()
+                assert form.locator("[name=NoiDungDeNghi] option").evaluate_all(
+                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+                ) == ["CNTT1", "CNTT2", "CNTT3"]
                 form.locator("[name=target]").select_option(
                     "student:202301201:NgaySinh"
                 )
@@ -580,6 +590,34 @@ def run():
                 form.locator("[name=MaNhom]").select_option("tochuc")
                 assert form.locator("[name=MaHV]").is_hidden()
                 assert form.locator("[name=PhamViDonVi]").is_hidden()
+                page.keyboard.press("Escape")
+                page.locator(".nav-link[data-page=students]").click()
+                page.locator('[data-action="student:new"]').click()
+                student_form = page.locator("#modal-form")
+                student_form.wait_for()
+                assert student_form.locator("[name=Lop]").is_disabled()
+                student_form.locator("[name=DonVi]").select_option(
+                    "Đại đội 159, Tiểu đoàn 1"
+                )
+                assert student_form.locator("[name=KhoaHoc]").input_value() == "K59"
+                assert student_form.locator("[name=Lop] option").evaluate_all(
+                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+                ) == ["CNTT1", "CNTT2", "CNTT3"]
+                student_form.locator("[name=Lop]").select_option("CNTT2")
+                student_form.locator("[name=DonVi]").select_option(
+                    "Đại đội 259, Tiểu đoàn 2"
+                )
+                assert student_form.locator("[name=Lop]").input_value() == ""
+                class_values = student_form.locator("[name=Lop] option").evaluate_all(
+                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+                )
+                assert "Đạn 1" in class_values and "CNTT2" not in class_values
+                student_form.locator("[name=DonVi]").select_option("Hệ 3")
+                student_form.locator("[name=KhoaHoc]").select_option("K61")
+                assert student_form.locator("[name=Lop] option").evaluate_all(
+                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+                ) == ["DKNN"]
+                page.screenshot(path=str(output / "student-class-picker.png"))
                 page.keyboard.press("Escape")
                 check_revoked_permission(page, browser)
                 page.locator(".nav-link[data-page=audit]").click()

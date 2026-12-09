@@ -182,6 +182,18 @@ def checked_unit(unit, course):
     return unit
 
 
+def checked_class(cursor, unit, course, school_class):
+    name = cursor.execute(
+        "SELECT Lop FROM DANHMUCLOP WHERE DonVi=? AND KhoaHoc=? AND Lop=?",
+        unit,
+        course,
+        school_class,
+    ).fetchval()
+    if not name:
+        fail("Lớp không thuộc danh mục của đơn vị và khóa đã chọn")
+    return name
+
+
 def checked_result(data, latest=None):
     year = school_year(text(data, "NamHoc", 9))
     semester = as_int(data, "HocKy")

@@ -95,6 +95,7 @@ def init_db() -> None:
 
         upgrade_508(cursor)
         run_script(cursor, ROOT / "db" / "academic_period.sql")
+        run_script(cursor, ROOT / "db" / "class_catalog.sql")
         if not cursor.execute("SELECT 1 FROM NGUOIDUNG").fetchone():
             run_script(cursor, ROOT / "db" / "demo_data.sql")
 

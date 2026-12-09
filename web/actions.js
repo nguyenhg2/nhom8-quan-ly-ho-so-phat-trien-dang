@@ -516,8 +516,9 @@ async function handleAction(action) {
   }
   if (name === "student") {
     const x = state.cache.students.find((x) => x.MaHV === id) || {};
-    const units = can("quantri") ? await api("/api/units") : [];
-    return form(
+    const catalog = await api("/api/classes");
+    const units = [...new Set(catalog.map((x) => x.DonVi))];
+    const dialog = form(
       id === "new" ? "Thêm học viên" : `Sửa thông tin của ${x.HoTen}`,
       [
         ...(id === "new"
@@ -525,26 +526,53 @@ async function handleAction(action) {
           : []),
         field("HoTen", "Họ tên", "text", x.HoTen),
         ...(can("quantri")
-          ? [
-              {
-                ...field("DonVi", "Đơn vị", "text", x.DonVi),
-                suggestions: units,
-              },
-            ]
+          ? [field("DonVi", "Đơn vị", "select", x.DonVi, true, units)]
           : []),
         field("NgaySinh", "Ngày sinh", "date", x.NgaySinh),
-        field("Lop", "Lớp", "text", x.Lop),
-        field("KhoaHoc", "Khóa", "select", x.KhoaHoc, true, [
-          "K58",
-          "K59",
-          "K60",
-          "K61",
-        ]),
+        field("KhoaHoc", "Khóa", "select", x.KhoaHoc),
+        field("Lop", "Lớp", "select", x.Lop),
         field("Email", "Email", "email", x.Email, false),
       ],
       "/api/students" + (id === "new" ? "" : "/" + id),
       id === "new" ? "POST" : "PATCH",
     );
+    const courseInput = dialog.querySelector("[name=KhoaHoc]");
+    const classInput = dialog.querySelector("[name=Lop]");
+    const unitInput = dialog.querySelector("[name=DonVi]");
+    const unit = () => (unitInput ? unitInput.value : state.user.PhamViDonVi);
+    const updateClasses = () => {
+      const names = classNames(catalog, unit(), courseInput.value);
+      const previous = classInput.value || x.Lop;
+      classInput.innerHTML = filterOptions(
+        names,
+        names.includes(previous) ? previous : "",
+        "Chọn lớp…",
+      );
+      classInput.disabled = !names.length;
+      dialog.querySelector("button[type=submit]").disabled = !names.length;
+    };
+    const updateCourses = () => {
+      const courses = [
+        ...new Set(
+          catalog.filter((x) => x.DonVi === unit()).map((x) => x.KhoaHoc),
+        ),
+      ];
+      const previous = courseInput.value || x.KhoaHoc;
+      courseInput.innerHTML = filterOptions(
+        courses,
+        courses.includes(previous)
+          ? previous
+          : courses.length === 1
+            ? courses[0]
+            : "",
+        "Chọn khóa…",
+      );
+      updateClasses();
+    };
+    unitInput?.addEventListener("change", updateCourses);
+    courseInput.addEventListener("change", updateClasses);
+    updateCourses();
+    return dialog;
   }
   if (name === "source") {
     const x = state.cache.sources.find((x) => String(x.Id) === id);
@@ -819,8 +847,15 @@ document.addEventListener("click", async (event) => {
       notify(e.message, true);
     }
 });
+const classNames = (catalog, unit, course) =>
+  catalog
+    .filter((x) => x.DonVi === unit && x.KhoaHoc === course)
+    .map((x) => x.Lop);
 async function openCorrectionForm() {
-  const students = await api("/api/students");
+  const [students, classes] = await Promise.all([
+    api("/api/students"),
+    api("/api/classes"),
+  ]);
   const dialog = modal(
     "Gửi yêu cầu điều chỉnh",
     "",
@@ -850,6 +885,7 @@ async function openCorrectionForm() {
       });
     },
   );
+  dialog.classCatalog = classes;
   dialog.querySelector("[name=MaHV]").onchange = () =>
     loadCorrectionTargets(dialog);
   dialog.querySelector("[name=target]").onchange = () =>
@@ -907,9 +943,24 @@ function showCorrectionValue(dialog) {
       "afterend",
       `<span class="current-value">Hiện tại: ${esc(key === "NgaySinh" ? dateText(record[key]) : record[key] || "Chưa có")}</span>`,
     );
+  const previous = dialog.querySelector("[name=NoiDungDeNghi]");
+  const holder = document.createElement("div");
+  const options =
+    key === "Lop" && record
+      ? classNames(dialog.classCatalog || [], record.DonVi, record.KhoaHoc)
+      : [];
+  holder.innerHTML = renderField(
+    field(
+      "NoiDungDeNghi",
+      "Giá trị mới",
+      key === "Lop" ? "select" : key === "NgaySinh" ? "date" : "text",
+      "",
+      true,
+      options,
+    ),
+  );
+  previous.closest(".field").replaceWith(holder.firstElementChild);
   const input = dialog.querySelector("[name=NoiDungDeNghi]");
-  input.type = key === "NgaySinh" ? "date" : "text";
-  input.value = "";
   input.maxLength =
     { TenDot: 100, HoTen: 100, Lop: 40, KhoaHoc: 3 }[key] || 500;
   input.pattern = key === "KhoaHoc" ? "K[0-9]{2}" : "";

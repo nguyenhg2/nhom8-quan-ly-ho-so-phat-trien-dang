@@ -21,6 +21,8 @@ Năm học và học kỳ nhập kết quả là danh sách chọn theo từng h
 
 Admin vào **Tài khoản → Học kỳ hiện tại → Chọn học kỳ**, chọn kỳ liền sau rồi áp dụng; không cần nhập ngày. Hệ thống ghi nhật ký người mở kỳ và chặn mở lùi/nhảy kỳ. Phải mở lần lượt HK1 → HK2 → HK1 năm tiếp theo.
 
+Trường **Lớp** là combobox dùng danh mục `DANHMUCLOP`, lọc theo đơn vị và khóa. Áp dụng cho thêm/sửa học viên và yêu cầu điều chỉnh lớp; API, CSV và khóa ngoại CSDL cùng chặn lớp ngoài danh mục. Danh mục lớp được giữ lại ngay cả khi xóa học viên cuối cùng của lớp.
+
 Nút **Thêm học viên** nằm cạnh nhập CSV trong danh mục. Khi nhập điểm từ popup của một học viên, tên học viên được cố định. Khi sửa điểm, mã học viên, năm học và học kỳ gắn với đúng bản ghi; API chặn chuyển sang đối tượng khác và chặn thêm trùng học kỳ.
 
 Giữ 4 bước báo cáo 1.1–1.4. Các luồng thẩm tra, kết nạp, dự bị, danh mục đảng viên, đồng bộ ngoại tuyến và sao lưu qua ứng dụng đã được bỏ khỏi phạm vi.
@@ -47,7 +49,7 @@ Cài bằng SQL thay cho ứng dụng tự tạo:
 sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_NguonDang_Demo4 -i db\install_demo.sql
 ```
 
-Bộ cài dừng nếu CSDL đã tồn tại. Chạy lệnh tại thư mục gốc dự án; `install_demo.sql` dùng chung `schema.sql`, `academic_period.sql` và `demo_data.sql` qua SQLCMD. Tái xuất dữ liệu demo sau khi sửa bộ sinh: `python -m scripts.export_demo_sql`.
+Bộ cài dừng nếu CSDL đã tồn tại. Chạy lệnh tại thư mục gốc dự án; `install_demo.sql` dùng chung `schema.sql`, `academic_period.sql`, `class_catalog.sql` và `demo_data.sql` qua SQLCMD. Tái xuất dữ liệu demo sau khi sửa bộ sinh: `python -m scripts.export_demo_sql`.
 
 ## Tài khoản demo
 

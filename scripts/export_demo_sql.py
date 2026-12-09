@@ -87,6 +87,11 @@ def build_seed() -> str:
         "-- Synthetic demo data shared by the installer and app startup.",
         insert("NHOMNGUOIDUNG", ("MaNhom", "TenNhom"), roles),
         insert(
+            "DANHMUCLOP",
+            ("DonVi", "KhoaHoc", "Lop"),
+            sorted({(person[3], person[5], person[4]) for person in students}),
+        ),
+        insert(
             "HOCVIEN",
             ("MaHV", "HoTen", "NgaySinh", "DonVi", "Lop", "KhoaHoc", "Email"),
             students,
@@ -248,6 +253,15 @@ def build_seed() -> str:
         if role != "hocvien":
             continue
         person = next(x for x in students if x[0] == code)
+        alternatives = sorted(
+            {
+                x[4]
+                for x in students
+                if x[3] == person[3] and x[5] == person[5] and x[4] != person[4]
+            }
+        )
+        if not alternatives:
+            continue
         data_parts.append(
             "INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) SELECT "
             + ",".join(
@@ -257,7 +271,7 @@ def build_seed() -> str:
                     "HOCVIEN",
                     code,
                     "Lop",
-                    person[4] + "A",
+                    alternatives[0],
                     "Cập nhật thông tin lớp",
                     person[4],
                 )

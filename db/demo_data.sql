@@ -6,6 +6,63 @@ INSERT NHOMNGUOIDUNG(MaNhom,TenNhom) VALUES(N'tochuc',N'Cán bộ tổ chức');
 INSERT NHOMNGUOIDUNG(MaNhom,TenNhom) VALUES(N'hocvien',N'Học viên');
 INSERT NHOMNGUOIDUNG(MaNhom,TenNhom) VALUES(N'quantri',N'Quản trị hệ thống');
 
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Hệ 3',N'K58',N'DKNN');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Hệ 3',N'K59',N'DKNN');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Hệ 3',N'K60',N'DKNN');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Hệ 3',N'K61',N'DKNN');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 158, Tiểu đoàn 1',N'K58',N'CNTT1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 158, Tiểu đoàn 1',N'K58',N'CNTT2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 158, Tiểu đoàn 1',N'K58',N'CNTT3');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 159, Tiểu đoàn 1',N'K59',N'CNTT1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 159, Tiểu đoàn 1',N'K59',N'CNTT2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 159, Tiểu đoàn 1',N'K59',N'CNTT3');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 160, Tiểu đoàn 1',N'K60',N'CNTT1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 160, Tiểu đoàn 1',N'K60',N'CNTT2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 160, Tiểu đoàn 1',N'K60',N'CNTT3');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 161, Tiểu đoàn 1',N'K61',N'CNTT1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 161, Tiểu đoàn 1',N'K61',N'CNTT2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 161, Tiểu đoàn 1',N'K61',N'CNTT3');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 258, Tiểu đoàn 2',N'K58',N'Cơ khí vũ khí');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 258, Tiểu đoàn 2',N'K58',N'Đạn 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 258, Tiểu đoàn 2',N'K58',N'Đạn 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 259, Tiểu đoàn 2',N'K59',N'Cơ khí vũ khí');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 259, Tiểu đoàn 2',N'K59',N'Đạn 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 259, Tiểu đoàn 2',N'K59',N'Đạn 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 260, Tiểu đoàn 2',N'K60',N'Cơ khí vũ khí');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 260, Tiểu đoàn 2',N'K60',N'Đạn 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 260, Tiểu đoàn 2',N'K60',N'Đạn 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 261, Tiểu đoàn 2',N'K61',N'Cơ khí vũ khí');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 261, Tiểu đoàn 2',N'K61',N'Đạn 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 261, Tiểu đoàn 2',N'K61',N'Đạn 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 358, Tiểu đoàn 3',N'K58',N'Thông tin 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 358, Tiểu đoàn 3',N'K58',N'Thông tin 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 358, Tiểu đoàn 3',N'K58',N'Điện tử');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 359, Tiểu đoàn 3',N'K59',N'Thông tin 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 359, Tiểu đoàn 3',N'K59',N'Thông tin 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 359, Tiểu đoàn 3',N'K59',N'Điện tử');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 360, Tiểu đoàn 3',N'K60',N'Thông tin');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 360, Tiểu đoàn 3',N'K60',N'Thông tin 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 360, Tiểu đoàn 3',N'K60',N'Thông tin 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 360, Tiểu đoàn 3',N'K60',N'Điện tử');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 361, Tiểu đoàn 3',N'K61',N'Thông tin');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 361, Tiểu đoàn 3',N'K61',N'Thông tin 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 361, Tiểu đoàn 3',N'K61',N'Thông tin 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 361, Tiểu đoàn 3',N'K61',N'Điện tử');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 458, Tiểu đoàn 4',N'K58',N'Cơ khí động lực');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 458, Tiểu đoàn 4',N'K58',N'Xe máy công binh');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 458, Tiểu đoàn 4',N'K58',N'Xe máy công binh 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 458, Tiểu đoàn 4',N'K58',N'Xe máy công binh 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 459, Tiểu đoàn 4',N'K59',N'Cơ khí động lực');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 459, Tiểu đoàn 4',N'K59',N'Xe máy công binh 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 459, Tiểu đoàn 4',N'K59',N'Xe máy công binh 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 460, Tiểu đoàn 4',N'K60',N'Cơ khí động lực');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 460, Tiểu đoàn 4',N'K60',N'Xe máy công binh');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 460, Tiểu đoàn 4',N'K60',N'Xe máy công binh 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 460, Tiểu đoàn 4',N'K60',N'Xe máy công binh 2');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 461, Tiểu đoàn 4',N'K61',N'Cơ khí động lực');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 461, Tiểu đoàn 4',N'K61',N'Xe máy công binh 1');
+INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(N'Đại đội 461, Tiểu đoàn 4',N'K61',N'Xe máy công binh 2');
+
 INSERT HOCVIEN(MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email) VALUES(N'202301201',N'Nguyễn Minh Quân',N'2004-02-18',N'Đại đội 159, Tiểu đoàn 1',N'CNTT3',N'K59',N'hv202301201@example.test');
 INSERT HOCVIEN(MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email) VALUES(N'202201202',N'Trần Quốc Bảo',N'2004-07-09',N'Đại đội 258, Tiểu đoàn 2',N'Đạn 1',N'K58',N'hv202201202@example.test');
 INSERT HOCVIEN(MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email) VALUES(N'202401203',N'Lê Hoàng Nam',N'2005-01-23',N'Đại đội 360, Tiểu đoàn 3',N'Thông tin',N'K60',N'hv202401203@example.test');
@@ -5004,13 +5061,13 @@ INSERT KEHOACHPTD(TenKeHoach,NamHoc,DonVi,ChiTieuNguon,TrangThaiDuyet,NguoiTao) 
 
 SET IDENTITY_INSERT DSNGUON OFF;
 
-INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) SELECT N'202301201',N'HOCVIEN',N'202301201',N'Lop',N'CNTT3A',N'Cập nhật thông tin lớp',N'CNTT3',Id,N'Học viên' FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien1';
+INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) SELECT N'202301201',N'HOCVIEN',N'202301201',N'Lop',N'CNTT1',N'Cập nhật thông tin lớp',N'CNTT3',Id,N'Học viên' FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien1';
 
-INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) SELECT N'202201202',N'HOCVIEN',N'202201202',N'Lop',N'Đạn 1A',N'Cập nhật thông tin lớp',N'Đạn 1',Id,N'Học viên' FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien58';
+INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) SELECT N'202201202',N'HOCVIEN',N'202201202',N'Lop',N'Cơ khí vũ khí',N'Cập nhật thông tin lớp',N'Đạn 1',Id,N'Học viên' FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien58';
 
-INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) SELECT N'202401203',N'HOCVIEN',N'202401203',N'Lop',N'Thông tinA',N'Cập nhật thông tin lớp',N'Thông tin',Id,N'Học viên' FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien60';
+INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) SELECT N'202401203',N'HOCVIEN',N'202401203',N'Lop',N'Thông tin 1',N'Cập nhật thông tin lớp',N'Thông tin',Id,N'Học viên' FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien60';
 
-INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) SELECT N'202501205',N'HOCVIEN',N'202501205',N'Lop',N'Đạn 1A',N'Cập nhật thông tin lớp',N'Đạn 1',Id,N'Học viên' FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien61';
+INSERT YEUCAUDIEUCHINH(MaHV,BangDuLieu,KhoaBanGhi,TruongDuLieu,NoiDungDeNghi,LyDo,GiaTriCu,NguoiYeuCau,NguonYeuCau) SELECT N'202501205',N'HOCVIEN',N'202501205',N'Lop',N'Cơ khí vũ khí',N'Cập nhật thông tin lớp',N'Đạn 1',Id,N'Học viên' FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien61';
 
 GO
 PRINT N'Demo database ready.';

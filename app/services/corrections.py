@@ -6,7 +6,14 @@ from datetime import date
 
 from ..repositories.database import one_row
 from .workflow import audit, fail, student_row
-from .validation import text, as_date, student_details, checked_unit, as_int
+from .validation import (
+    text,
+    as_date,
+    student_details,
+    checked_unit,
+    checked_class,
+    as_int,
+)
 
 TABLES = {
     "HOCVIEN": {
@@ -38,6 +45,7 @@ def proposal(cursor, table, field, raw, record):
         candidate = {field: str(proposed)}
         values = student_details(candidate, record)
         checked_unit(record["DonVi"], values[2])
+        checked_class(cursor, record["DonVi"], values[2], values[1])
         proposed = values[{"HoTen": 0, "Lop": 1, "KhoaHoc": 2, "NgaySinh": 3}[field]]
     elif (
         field == "TenDot"

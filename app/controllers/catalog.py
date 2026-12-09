@@ -31,6 +31,7 @@ from ..services.validation import (
     text,
     checked_result,
     checked_unit,
+    checked_class,
     completed_period,
 )
 
@@ -63,7 +64,8 @@ def bulk_students(data: dict, user: dict = Depends(csrf)):
                 checked_unit(unit, details[2])
                 if code in existing or code in seen:
                     fail("Mã học viên đã tồn tại hoặc bị trùng trong tệp")
-                prepared.append((code, details[0], unit, *details[1:]))
+                school_class = checked_class(cursor, unit, details[2], details[1])
+                prepared.append((code, details[0], unit, school_class, *details[2:]))
                 seen.add(code)
             except HTTPException as error:
                 errors.append(
@@ -146,6 +148,24 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
             f"{len(errors)} dòng lỗi",
         )
     return dict(saved=len(prepared), errors=errors)
+
+
+@router.get("/api/classes")
+def classes(user: dict = Depends(session)):
+    query = "SELECT l.DonVi,l.KhoaHoc,l.Lop FROM DANHMUCLOP l"
+    args = []
+    if user["MaNhom"] in ("canbo", "chiuy"):
+        query += " WHERE l.DonVi=?"
+        args.append(user["PhamViDonVi"])
+    elif user["MaNhom"] == "hocvien":
+        query += " WHERE EXISTS(SELECT 1 FROM HOCVIEN h WHERE h.MaHV=? AND h.DonVi=l.DonVi AND h.KhoaHoc=l.KhoaHoc)"
+        args.append(user["MaHV"])
+    with connect() as connection:
+        return all_rows(
+            connection.cursor().execute(
+                query + " ORDER BY l.DonVi,l.KhoaHoc,l.Lop", *args
+            )
+        )
 
 
 @router.get("/api/units")
@@ -300,6 +320,7 @@ def create_student(data: dict, user: dict = Depends(csrf)):
         fail("Chỉ thêm học viên trong đơn vị quản lý", 403)
     with transaction() as connection:
         cursor = connection.cursor()
+        school_class = checked_class(cursor, unit, course, school_class)
         if cursor.execute("SELECT 1 FROM HOCVIEN WHERE MaHV=?", code).fetchone():
             fail("Mã học viên đã tồn tại", 409)
         cursor.execute(
@@ -352,6 +373,7 @@ def edit_student(code: str, data: dict, user: dict = Depends(csrf)):
             and cursor.execute("SELECT 1 FROM CT_DSNGUON WHERE MaHV=?", code).fetchone()
         ):
             fail("Học viên đã gắn danh sách nguồn, không đổi đơn vị trực tiếp", 409)
+        school_class = checked_class(cursor, unit, course, school_class)
         cursor.execute(
             "UPDATE HOCVIEN SET HoTen=?,DonVi=?,Lop=?,KhoaHoc=?,NgaySinh=?,Email=? WHERE MaHV=?",
             name,

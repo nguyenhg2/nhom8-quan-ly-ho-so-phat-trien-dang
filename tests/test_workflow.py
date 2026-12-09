@@ -197,7 +197,7 @@ def test_students_privacy_and_session_audit(clients):
                 BangDuLieu="HOCVIEN",
                 KhoaBanGhi="202301201",
                 TruongDuLieu="Lop",
-                NoiDungDeNghi="CNTT3A",
+                NoiDungDeNghi="CNTT2",
                 LyDo="Cập nhật lớp",
             ),
         )
@@ -211,7 +211,7 @@ def test_students_privacy_and_session_audit(clients):
     )
     assert (
         next(x for x in ok(cb.get("/api/students")) if x["MaHV"] == "202301201")["Lop"]
-        == "CNTT3A"
+        == "CNTT2"
     )
     assert hv.get("/api/audit/verify").status_code == 403
     actor = next(
@@ -443,7 +443,7 @@ def test_unit_choices_and_correction_owner(clients):
                 BangDuLieu="HOCVIEN",
                 KhoaBanGhi="202301201",
                 TruongDuLieu="Lop",
-                NoiDungDeNghi="CNTT3B",
+                NoiDungDeNghi="CNTT1",
                 LyDo="Kiểm tra người duyệt",
             ),
         )
@@ -538,7 +538,7 @@ def test_sql_installer():
         assert result.returncode == 0, result.stdout + result.stderr
         with connect(database) as connection:
             cursor = connection.cursor()
-            assert cursor.execute("SELECT COUNT(*) FROM sys.tables").fetchval() == 17
+            assert cursor.execute("SELECT COUNT(*) FROM sys.tables").fetchval() == 18
             assert cursor.execute("SELECT COUNT(*) FROM HOCVIEN").fetchval() == 800
             assert cursor.execute("SELECT COUNT(*) FROM QUYEN").fetchval() == 4
             assert cursor.execute("SELECT OBJECT_ID('DANGVIEN')").fetchval() is None
@@ -1135,3 +1135,97 @@ def test_admin_opens_next_semester_and_source_window_stays_fixed(clients):
                 "UPDATE HOCKYHIENTAI SET NamHoc='2026-2027',HocKy=1 WHERE Id=1"
             )
             connection.commit()
+
+
+def test_class_catalog_matches_role_unit_and_course(clients):
+    cb, cy, hv, tc, admin = [
+        clients[x] for x in ("canbo", "chiuy", "hocvien", "tochuc", "quantri")
+    ]
+    local = ok(cb.get("/api/classes"))
+    assert {r["Lop"] for r in local} == {"CNTT1", "CNTT2", "CNTT3"}
+    assert all(
+        r["DonVi"] == "Đại đội 159, Tiểu đoàn 1" and r["KhoaHoc"] == "K59"
+        for r in local
+    )
+    assert ok(cy.get("/api/classes")) == local and ok(hv.get("/api/classes")) == local
+    global_rows = ok(admin.get("/api/classes"))
+    assert global_rows == ok(tc.get("/api/classes"))
+    assert len({r["DonVi"] for r in global_rows}) == 17
+    assert {r["KhoaHoc"] for r in global_rows} == {"K58", "K59", "K60", "K61"}
+
+
+@pytest.mark.parametrize("school_class", ["CNNT3", "CNTT9", "Đạn 1", "DKNN", "CNTT3A"])
+def test_student_class_is_checked_in_form_csv_and_corrections(clients, school_class):
+    cb = clients["canbo"]
+    data = dict(
+        MaHV="202399961",
+        HoTen="Nguyễn Minh Đức",
+        NgaySinh="2004-05-20",
+        Lop=school_class,
+        KhoaHoc="K59",
+    )
+    assert post(cb, "/api/students", data).status_code == 400
+    imported = ok(post(cb, "/api/students/bulk", {"rows": [data]}))
+    assert imported["saved"] == 0 and "Lớp" in imported["errors"][0]["error"]
+    assert (
+        patch(cb, "/api/students/202301201", dict(Lop=school_class)).status_code == 400
+    )
+    assert (
+        post(
+            clients["hocvien"],
+            "/api/corrections",
+            dict(
+                MaHV="202301201",
+                BangDuLieu="HOCVIEN",
+                KhoaBanGhi="202301201",
+                TruongDuLieu="Lop",
+                NoiDungDeNghi=school_class,
+                LyDo="Cập nhật lớp",
+            ),
+        ).status_code
+        == 400
+    )
+
+
+def test_existing_class_stays_available_after_its_last_student_is_deleted(clients):
+    import pyodbc
+
+    cb = clients["canbo"]
+    unit = "Đại đội 159, Tiểu đoàn 1"
+    with connect() as connection:
+        connection.cursor().execute(
+            "INSERT DANHMUCLOP(DonVi,KhoaHoc,Lop) VALUES(?,?,?)",
+            unit,
+            "K59",
+            "Lớp demo",
+        )
+        connection.commit()
+    code = "202399962"
+    data = dict(
+        MaHV=code,
+        HoTen="Trần Minh Đức",
+        NgaySinh="2004-05-20",
+        Lop="Lớp demo",
+        KhoaHoc="K59",
+    )
+    ok(post(cb, "/api/students", data))
+    with connect() as connection:
+        with pytest.raises(pyodbc.IntegrityError):
+            connection.cursor().execute(
+                "UPDATE HOCVIEN SET Lop=N'CNTT9' WHERE MaHV=?", code
+            )
+        connection.rollback()
+    ok(delete(cb, f"/api/students/{code}"))
+    assert any(r["Lop"] == "Lớp demo" for r in ok(cb.get("/api/classes")))
+    ok(post(cb, "/api/students", data))
+    ok(patch(cb, f"/api/students/{code}", dict(Lop="CNTT2")))
+    assert ok(cb.get("/api/students", params={"q": code}))[0]["Lop"] == "CNTT2"
+    ok(delete(cb, f"/api/students/{code}"))
+    with connect() as connection:
+        connection.cursor().execute(
+            "DELETE DANHMUCLOP WHERE DonVi=? AND KhoaHoc=? AND Lop=?",
+            unit,
+            "K59",
+            "Lớp demo",
+        )
+        connection.commit()
