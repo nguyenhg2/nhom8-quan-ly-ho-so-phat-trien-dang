@@ -46,9 +46,8 @@ const dateTimeText = (value) =>
     : "—";
 const roleName = {
   canbo: "Cán bộ quản lý",
-  chiuy: "Chi ủy",
+  pct: "Phòng CT",
   tochuc: "Cán bộ tổ chức",
-  hocvien: "Học viên",
   quantri: "Quản trị",
 };
 const statusName = { 0: "Chờ xét", 2: "Cần điều chỉnh", 3: "Đã thông qua" };
@@ -57,22 +56,22 @@ const navItems = [
     "account",
     "Tài khoản",
     "●",
-    ["canbo", "chiuy", "tochuc", "hocvien", "quantri"],
+    ["canbo", "pct", "tochuc", "quantri"],
   ],
   [
     "students",
     "Danh mục học viên",
     "♙",
-    ["canbo", "chiuy", "tochuc", "hocvien", "quantri"],
+    ["canbo", "pct", "tochuc", "quantri"],
   ],
-  ["sources", "Nguồn phát triển Đảng", "◇", ["canbo", "chiuy", "tochuc"]],
-  ["reports", "Báo cáo thống kê", "▥", ["canbo", "chiuy", "tochuc"]],
+  ["sources", "Nguồn phát triển Đảng", "◇", ["canbo", "pct", "tochuc"]],
+  ["reports", "Báo cáo thống kê", "▥", ["canbo", "pct", "tochuc"]],
   ["audit", "Nhật ký", "▤", ["quantri"]],
   [
     "privacy",
     "Yêu cầu điều chỉnh",
     "✦",
-    ["canbo", "chiuy", "tochuc", "hocvien"],
+    ["canbo", "pct", "tochuc"],
   ],
 ];
 
@@ -141,10 +140,7 @@ function showApp(user, csrf) {
   renderNav();
   navigate("account");
 }
-const pageLabel = (id) =>
-  id === "students" && state.user.MaNhom === "hocvien"
-    ? "Thông tin của tôi"
-    : navItems.find((item) => item[0] === id)?.[1] || id;
+const pageLabel = (id) => navItems.find((item) => item[0] === id)?.[1] || id;
 function renderNav() {
   const nav = $("#nav");
   nav.innerHTML = navItems

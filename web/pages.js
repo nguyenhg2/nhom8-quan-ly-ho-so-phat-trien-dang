@@ -136,7 +136,7 @@ const correctionFields = {
   KhoaHoc: "Khóa học",
   NgaySinh: "Ngày sinh",
   TenDot: "Tên đợt",
-  YKien: "Ý kiến chi ủy",
+  YKien: "Ý kiến Phòng CT",
 };
 const correctionFieldName = (key) => correctionFields[key] || key;
 function showCandidate(code) {
@@ -206,7 +206,7 @@ function showSource(id) {
       ],
       ["Ngày lập", dateText(x.NgayLap)],
       ["Trạng thái", statusName[x.TrangThaiDuyet]],
-      ["Ý kiến chi ủy", x.YKien || "—"],
+      ["Ý kiến Phòng CT", x.YKien || "—"],
     ]) +
       sourceMemberTable(x) +
       `<p><a class="button" href="/api/source-lists/${x.Id}/print" target="_blank" rel="noopener">In danh sách</a></p>`,
@@ -224,7 +224,7 @@ function showCorrection(id, existing = null) {
       ["Ngày gửi", dateTimeText(x.NgayTao)],
       ["Lý do xử lý", x.LyDoXuLy || "—"],
     ]) +
-    (can("chiuy") &&
+    (can("pct") &&
     x.TrangThai === "Chờ duyệt" &&
     x.NguoiYeuCau !== state.user.Id
       ? button("Xử lý yêu cầu", `correction:${id}`, "primary")
@@ -322,17 +322,13 @@ async function renderStudents() {
   state.cache.students = rows;
   $("#content").innerHTML =
     heading(
-      can("hocvien") ? "Thông tin của tôi" : "Danh mục học viên",
-      can("canbo", "quantri")
+      "Danh mục học viên",
+      can("canbo")
         ? button("Thêm học viên", "student:new", "primary") +
-            (can("canbo")
-              ? button("Nhập học viên từ CSV", "import:students")
-              : "")
+            button("Nhập học viên từ CSV", "import:students")
         : "",
     ) +
-    (can("hocvien")
-      ? ""
-      : `<form id="student-search-form" class="filter-bar"><input name="search" aria-label="Tìm học viên" value="${esc(state.cache.search || "")}" placeholder="Mã hoặc họ tên"><select name="cohort" aria-label="Lọc khóa">${filterOptions(["K58", "K59", "K60", "K61"], state.cache.cohort, "Tất cả khóa")}</select><select name="unit" aria-label="Lọc đơn vị">${filterOptions(units, state.cache.unit, "Tất cả đơn vị")}</select><button class="button">Tìm kiếm</button></form>`) +
+    `<form id="student-search-form" class="filter-bar"><input name="search" aria-label="Tìm học viên" value="${esc(state.cache.search || "")}" placeholder="Mã hoặc họ tên"><select name="cohort" aria-label="Lọc khóa">${filterOptions(["K58", "K59", "K60", "K61"], state.cache.cohort, "Tất cả khóa")}</select><select name="unit" aria-label="Lọc đơn vị">${filterOptions(units, state.cache.unit, "Tất cả đơn vị")}</select><button class="button">Tìm kiếm</button></form>` +
     pagedTable(
       ["Mã học viên", "Họ tên", "Ngày sinh", "Lớp", "Khóa", "Đơn vị", ""],
       rows.map((x) => [
@@ -342,11 +338,11 @@ async function renderStudents() {
         esc(x.Lop),
         esc(x.KhoaHoc),
         esc(x.DonVi),
-        (can("canbo", "quantri")
+        (can("canbo")
           ? button("Sửa", `student:${x.MaHV}`) +
             button("Xóa", `delete:students:${x.MaHV}`)
           : "") +
-          (can("canbo", "chiuy", "tochuc", "hocvien")
+          (can("canbo", "pct", "tochuc")
             ? button("Kết quả", `results:${x.MaHV}`)
             : ""),
       ]),
@@ -537,7 +533,7 @@ function configActions(type, x) {
     : can("tochuc")
       ? button("Sửa", `${type === "plans" ? "plan" : "criteria"}:${x.Id}`) +
         button("Xóa", `delete:${type}:${x.Id}`)
-      : can("chiuy")
+      : can("pct")
         ? button("Thông qua", `approve:${type}:${x.Id}`)
         : "";
 }
@@ -731,7 +727,7 @@ async function renderReports() {
         "Số HV",
         "Trạng thái",
         "Ngày duyệt",
-        "Ý kiến chi ủy",
+        "Ý kiến Phòng CT",
       ],
       data.source_lists.map((x, i) => [
         i + 1,
@@ -809,15 +805,17 @@ async function renderAccount() {
       users.map((x) => [
         esc(x.TenDangNhap),
         esc(x.HoTen),
-        esc(roleName[x.MaNhom]),
+        esc(roleName[x.MaNhom] || "Vai trò đã ngừng sử dụng"),
         esc(x.PhamViDonVi),
         x.HoatDong ? "Hoạt động" : "Đã khóa",
         x.Id !== state.user.Id
           ? button("Sửa", `user:${x.Id}`) +
-            button(
-              x.HoatDong ? "Khóa" : "Kích hoạt",
-              `active:${x.Id}:${x.HoatDong ? 0 : 1}`,
-            )
+            (roleName[x.MaNhom]
+              ? button(
+                  x.HoatDong ? "Khóa" : "Kích hoạt",
+                  `active:${x.Id}:${x.HoatDong ? 0 : 1}`,
+                )
+              : "")
           : "",
       ]),
     ) +

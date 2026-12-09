@@ -36,53 +36,37 @@ def demo_hash(username: str) -> str:
 def build_seed() -> str:
     roles = [
         ("canbo", "Cán bộ quản lý học viên"),
-        ("chiuy", "Chi ủy"),
+        ("pct", "Phòng CT"),
         ("tochuc", "Cán bộ tổ chức"),
-        ("hocvien", "Học viên"),
         ("quantri", "Quản trị hệ thống"),
     ]
 
     students, results, active = demo_rows()
     accounts = [
         ("canbo1", "canbo", "Nguyễn Văn Hòa", unit(1, 59), None),
-        ("chiuy1", "chiuy", "Trần Minh Đức", unit(1, 59), None),
+        ("pct1", "pct", "Trần Minh Đức", None, None),
         ("tochuc1", "tochuc", "Lê Quốc Thắng", None, None),
-        ("hocvien1", "hocvien", students[0][1], unit(1, 59), students[0][0]),
         ("admin", "quantri", "Phạm Anh Tuấn", None, None),
     ]
     units = sorted(
         {x[3] for x in students}, key=lambda name: (name != unit(1, 59), name)
     )
-    creators = {unit(1, 59): ("canbo1", "chiuy1")}
+    creators = {unit(1, 59): ("canbo1", "pct1")}
     for index, name in enumerate(units):
         if name == unit(1, 59):
             continue
         suffix = name.split()[2].rstrip(",") if name != "Hệ 3" else "h3"
-        cb, cy = "canbo" + suffix, "chiuy" + suffix
-        accounts.extend(
-            [
-                (
-                    cb,
-                    "canbo",
-                    f"Nguyễn Minh {['Hòa','Hùng','Tuấn','Thắng'][index%4]}",
-                    name,
-                    None,
-                ),
-                (
-                    cy,
-                    "chiuy",
-                    f"Trần Quốc {['Dũng','Thành','Hải','Sơn'][index%4]}",
-                    name,
-                    None,
-                ),
-            ]
-        )
-        creators[name] = (cb, cy)
-    for cohort in (58, 60, 61):
-        person = next(x for x in students if x[5] == f"K{cohort}")
+        cb = "canbo" + suffix
         accounts.append(
-            (f"hocvien{cohort}", "hocvien", person[1], person[3], person[0])
+            (
+                cb,
+                "canbo",
+                f"Nguyễn Minh {['Hòa', 'Hùng', 'Tuấn', 'Thắng'][index % 4]}",
+                name,
+                None,
+            )
         )
+        creators[name] = (cb, "pct1")
     data_parts = [
         "-- Synthetic demo data shared by the installer and app startup.",
         insert("NHOMNGUOIDUNG", ("MaNhom", "TenNhom"), roles),
@@ -193,7 +177,7 @@ def build_seed() -> str:
             identity = index * 2 + offset + 1
             status = 3 if offset == 0 else 2 if index % 3 == 0 else 0
             opinion = "Bổ sung kết quả, kiểm tra lại danh sách" if status == 2 else None
-            day = f"2026-10-{index+1:02d}"
+            day = f"2026-10-{index + 1:02d}"
             data_parts.append(
                 insert(
                     "DSNGUON",
@@ -245,14 +229,14 @@ def build_seed() -> str:
                 insert(
                     "GIAYCNBD",
                     ("MaHV", "SoGiay", "NgayCap", "NguoiTao"),
-                    [(approved[0][0], f"CN-2026-{index+1:03d}", "2026-11-15", cb)],
+                    [(approved[0][0], f"CN-2026-{index + 1:03d}", "2026-11-15", cb)],
                 )
             )
     data_parts.append("SET IDENTITY_INSERT DSNGUON OFF;")
-    for account, role, label, name, code in accounts:
-        if role != "hocvien":
-            continue
-        person = next(x for x in students if x[0] == code)
+    for cohort in (58, 59, 60, 61):
+        person = next(x for x in students if x[5] == f"K{cohort}")
+        code = person[0]
+        account = creators[person[3]][0]
         alternatives = sorted(
             {
                 x[4]
@@ -276,7 +260,7 @@ def build_seed() -> str:
                     person[4],
                 )
             )
-            + ",Id,N'Học viên' FROM NGUOIDUNG WHERE TenDangNhap="
+            + ",Id,N'Cán bộ' FROM NGUOIDUNG WHERE TenDangNhap="
             + q(account)
             + ";"
         )

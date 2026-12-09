@@ -21,3 +21,4 @@ GO
 CREATE SYMMETRIC KEY HoSoAES WITH ALGORITHM = AES_256 ENCRYPTION BY CERTIFICATE HoSoCert;
 GO
 :r db/demo_data.sql
+:r db/staff_roles.sql

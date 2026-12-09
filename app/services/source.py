@@ -10,7 +10,7 @@ def period_window(year, semester):
     start = int(year[:4])
     periods = []
     for _ in range(3):
-        periods.append(dict(NamHoc=f"{start}-{start+1}", HocKy=semester))
+        periods.append(dict(NamHoc=f"{start}-{start + 1}", HocKy=semester))
         if semester == 2:
             semester = 1
         else:
@@ -29,7 +29,7 @@ def assess(cursor, year, user, unit=None, semester=1, end_period=None):
     if ending > limit:
         fail("Danh sách đang sử dụng kết quả của học kỳ chưa kết thúc")
     periods = period_window(*ending)
-    if user["MaNhom"] in ("canbo", "chiuy"):
+    if user["MaNhom"] == "canbo":
         unit = user["PhamViDonVi"]
     criteria = one_row(
         cursor.execute(
@@ -178,7 +178,7 @@ def _pct(part: int, total: int) -> float:
 
 def build_report_data(cursor, year, user, unit=None, semester=1):
     result = assess(cursor, year, user, unit, semester)
-    scoped_unit = user["PhamViDonVi"] if user["MaNhom"] in ("canbo", "chiuy") else unit
+    scoped_unit = user["PhamViDonVi"] if user["MaNhom"] == "canbo" else unit
     today = date.today().isoformat()
     criteria = result["criteria"]
     items = result["items"]

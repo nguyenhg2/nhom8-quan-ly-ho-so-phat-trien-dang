@@ -186,7 +186,7 @@ def check_approval(page, playwright):
     identity = None
     try:
         csrf = api.post(
-            "/api/login", data=dict(username="canbo1", password="Demo@12345")
+            "/api/login", data=dict(username="canbo259", password="Demo@12345")
         ).json()["csrf"]
         year = page.evaluate("queryYear()")
         candidates = api.get("/api/candidates?year=" + year).json()["items"]
@@ -287,7 +287,7 @@ def run():
     errors = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=str(EDGE))
-        for username in ("canbo1", "chiuy1", "tochuc1", "hocvien1", "admin"):
+        for username in ("canbo1", "pct1", "tochuc1", "admin"):
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on(
@@ -307,13 +307,9 @@ def run():
                 "plans",
             }
             expected = (
-                {"account", "students", "privacy"}
-                if username == "hocvien1"
-                else (
-                    {"account", "students", "audit"}
-                    if username == "admin"
-                    else {"account", "students", "sources", "reports", "privacy"}
-                )
+                {"account", "students", "audit"}
+                if username == "admin"
+                else {"account", "students", "sources", "reports", "privacy"}
             )
             assert set(names) == expected
             for name in names:
@@ -522,21 +518,12 @@ def run():
                 )
                 page.screenshot(path=str(output / "detail-mobile.png"))
                 page.keyboard.press("Escape")
-            if username == "hocvien1":
-                page.locator(".nav-link[data-page=students]").click()
-                page.get_by_role(
-                    "heading", name="Thông tin của tôi", exact=True
-                ).wait_for()
-                assert page.locator("#content tbody tr[data-table-row]").count() == 1
-                assert (
-                    page.locator(
-                        '[data-action^="student:"], [data-action^="delete:students:"]'
-                    ).count()
-                    == 0
-                )
+            if username == "canbo1":
+                page.set_viewport_size({"width": 1440, "height": 900})
                 page.locator(".nav-link[data-page=privacy]").click()
                 page.locator("[data-action=correction]").click()
                 form = page.locator("#modal-form")
+                form.locator("[name=MaHV]").select_option("202301201")
                 form.locator("[name=target]").select_option("student:202301201:HoTen")
                 assert form.get_by_text(
                     "Hiện tại: Nguyễn Minh Quân", exact=True
@@ -559,7 +546,16 @@ def run():
                     form.locator("[name=NoiDungDeNghi]").get_attribute("type") == "date"
                 )
                 page.keyboard.press("Escape")
-            if username == "chiuy1":
+            if username == "pct1":
+                assert page.locator("#user-role").inner_text() == "Phòng CT"
+                check_roster_filters(page)
+                assert (
+                    page.locator(
+                        '[data-action^="student:"], [data-action^="delete:students:"]'
+                    ).count()
+                    == 0
+                )
+                assert page.locator("[name=unit] option").count() == 18
                 check_approval(page, p)
             if username == "tochuc1":
                 check_roster_filters(page)
@@ -582,43 +578,24 @@ def run():
                 page.locator('[data-action="user:new"]').click()
                 form = page.locator("#modal-form")
                 form.locator("[name=PhamViDonVi]").wait_for(state="visible")
-                assert form.locator("[name=MaHV]").is_hidden()
-                form.locator("[name=MaNhom]").select_option("hocvien")
+                assert form.locator("[name=MaHV]").count() == 0
+                assert form.locator("[name=MaNhom] option").evaluate_all(
+                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
+                ) == ["canbo", "pct", "tochuc", "quantri"]
+                form.locator("[name=MaNhom]").select_option("pct")
                 assert form.locator("[name=PhamViDonVi]").is_hidden()
-                assert form.locator("[name=MaHV]").is_visible()
-                assert form.locator("[name=MaHV]").evaluate("(x)=>x.required")
-                form.locator("[name=MaNhom]").select_option("tochuc")
-                assert form.locator("[name=MaHV]").is_hidden()
-                assert form.locator("[name=PhamViDonVi]").is_hidden()
+                form.locator("[name=MaNhom]").select_option("canbo")
+                assert form.locator("[name=PhamViDonVi]").is_visible()
+                assert form.locator("[name=PhamViDonVi]").evaluate("(x)=>x.required")
                 page.keyboard.press("Escape")
                 page.locator(".nav-link[data-page=students]").click()
-                page.locator('[data-action="student:new"]').click()
-                student_form = page.locator("#modal-form")
-                student_form.wait_for()
-                assert student_form.locator("[name=Lop]").is_disabled()
-                student_form.locator("[name=DonVi]").select_option(
-                    "Đại đội 159, Tiểu đoàn 1"
+                page.locator("[data-paged=students]").wait_for()
+                assert (
+                    page.locator(
+                        '[data-action^="student:"], [data-action^="delete:students:"]'
+                    ).count()
+                    == 0
                 )
-                assert student_form.locator("[name=KhoaHoc]").input_value() == "K59"
-                assert student_form.locator("[name=Lop] option").evaluate_all(
-                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
-                ) == ["CNTT1", "CNTT2", "CNTT3"]
-                student_form.locator("[name=Lop]").select_option("CNTT2")
-                student_form.locator("[name=DonVi]").select_option(
-                    "Đại đội 259, Tiểu đoàn 2"
-                )
-                assert student_form.locator("[name=Lop]").input_value() == ""
-                class_values = student_form.locator("[name=Lop] option").evaluate_all(
-                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
-                )
-                assert "Đạn 1" in class_values and "CNTT2" not in class_values
-                student_form.locator("[name=DonVi]").select_option("Hệ 3")
-                student_form.locator("[name=KhoaHoc]").select_option("K61")
-                assert student_form.locator("[name=Lop] option").evaluate_all(
-                    "(xs)=>xs.map(x=>x.value).filter(Boolean)"
-                ) == ["DKNN"]
-                page.screenshot(path=str(output / "student-class-picker.png"))
-                page.keyboard.press("Escape")
                 check_revoked_permission(page, browser)
                 page.locator(".nav-link[data-page=audit]").click()
                 page.get_by_role("heading", name="Nhật ký", exact=True).wait_for()

@@ -515,9 +515,9 @@ async function handleAction(action) {
     return refreshDetails();
   }
   if (name === "student") {
+    if (!can("canbo")) throw Error("Chỉ cán bộ quản lý được cập nhật học viên");
     const x = state.cache.students.find((x) => x.MaHV === id) || {};
     const catalog = await api("/api/classes");
-    const units = [...new Set(catalog.map((x) => x.DonVi))];
     const dialog = form(
       id === "new" ? "Thêm học viên" : `Sửa thông tin của ${x.HoTen}`,
       [
@@ -525,9 +525,6 @@ async function handleAction(action) {
           ? [field("MaHV", "Mã học viên (ví dụ 202301134)")]
           : []),
         field("HoTen", "Họ tên", "text", x.HoTen),
-        ...(can("quantri")
-          ? [field("DonVi", "Đơn vị", "select", x.DonVi, true, units)]
-          : []),
         field("NgaySinh", "Ngày sinh", "date", x.NgaySinh),
         field("KhoaHoc", "Khóa", "select", x.KhoaHoc),
         field("Lop", "Lớp", "select", x.Lop),
@@ -538,10 +535,9 @@ async function handleAction(action) {
     );
     const courseInput = dialog.querySelector("[name=KhoaHoc]");
     const classInput = dialog.querySelector("[name=Lop]");
-    const unitInput = dialog.querySelector("[name=DonVi]");
-    const unit = () => (unitInput ? unitInput.value : state.user.PhamViDonVi);
+    const unit = state.user.PhamViDonVi;
     const updateClasses = () => {
-      const names = classNames(catalog, unit(), courseInput.value);
+      const names = classNames(catalog, unit, courseInput.value);
       const previous = classInput.value || x.Lop;
       classInput.innerHTML = filterOptions(
         names,
@@ -554,7 +550,7 @@ async function handleAction(action) {
     const updateCourses = () => {
       const courses = [
         ...new Set(
-          catalog.filter((x) => x.DonVi === unit()).map((x) => x.KhoaHoc),
+          catalog.filter((x) => x.DonVi === unit).map((x) => x.KhoaHoc),
         ),
       ];
       const previous = courseInput.value || x.KhoaHoc;
@@ -569,7 +565,6 @@ async function handleAction(action) {
       );
       updateClasses();
     };
-    unitInput?.addEventListener("change", updateCourses);
     courseInput.addEventListener("change", updateClasses);
     updateCourses();
     return dialog;
@@ -670,13 +665,7 @@ async function handleAction(action) {
   }
   if (name === "user") {
     const x = state.cache.users.find((x) => String(x.Id) === id) || {};
-    const [students, units] = await Promise.all([
-      api("/api/students"),
-      api("/api/units"),
-    ]);
-    const choices = studentOptions(students);
-    if (x.MaHV && !students.some((s) => s.MaHV === x.MaHV))
-      choices.push({ value: x.MaHV, label: x.MaHV });
+    const units = await api("/api/units");
     const dialog = form(
       id === "new" ? "Tạo tài khoản" : `Sửa tài khoản · ${x.TenDangNhap}`,
       [
@@ -690,17 +679,9 @@ async function handleAction(action) {
           true,
           Object.entries(roleName).map(([value, label]) => ({ value, label })),
         ),
-        {
-          ...field(
-            "PhamViDonVi",
-            "Đơn vị quản lý",
-            "text",
-            x.PhamViDonVi,
-            false,
-          ),
-          suggestions: units,
-        },
-        field("MaHV", "Học viên", "select", x.MaHV, false, choices),
+        field(
+          "PhamViDonVi", "Đơn vị quản lý", "select", x.PhamViDonVi, false, units,
+        ),
         field(
           "MatKhau",
           "Mật khẩu mới (ít nhất 12 ký tự)",
@@ -714,15 +695,11 @@ async function handleAction(action) {
     );
     const updateFields = () => {
       const group = dialog.querySelector("[name=MaNhom]").value;
-      for (const [name, visible] of [
-        ["PhamViDonVi", ["canbo", "chiuy"].includes(group)],
-        ["MaHV", group === "hocvien"],
-      ]) {
-        const input = dialog.querySelector(`[name=${name}]`);
-        input.closest(".field").hidden = !visible;
-        input.disabled = !visible;
-        input.required = visible;
-      }
+      const input = dialog.querySelector("[name=PhamViDonVi]");
+      const scoped = group === "canbo";
+      input.closest(".field").hidden = !scoped;
+      input.disabled = !scoped;
+      input.required = scoped;
     };
     dialog.querySelector("[name=MaNhom]").onchange = updateFields;
     updateFields();
@@ -864,7 +841,7 @@ async function openCorrectionForm() {
         "MaHV",
         "Học viên",
         "select",
-        state.user.MaHV || students[0]?.MaHV || "",
+        students[0]?.MaHV || "",
         true,
         studentOptions(students),
       ),

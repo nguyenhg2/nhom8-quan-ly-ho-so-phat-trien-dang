@@ -39,7 +39,7 @@ def _periods_summary(periods: list[dict]) -> str:
 def report(
     year: str, unit: str | None = None, semester: int = 1, user: dict = Depends(session)
 ):
-    role(user, "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     with connect() as connection:
         data = build_report_data(connection.cursor(), year, user, unit, semester)
     return data["summary"]
@@ -49,14 +49,14 @@ def report(
 def report_detail(
     year: str, unit: str | None = None, semester: int = 1, user: dict = Depends(session)
 ):
-    role(user, "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     with connect() as connection:
         return build_report_data(connection.cursor(), year, user, unit, semester)
 
 
 @router.get("/api/reports/export-excel")
 def export_report_excel(year: str, semester: int = 1, user: dict = Depends(session)):
-    role(user, "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     with connect() as connection:
         data = build_report_data(connection.cursor(), year, user, None, semester)
 
@@ -231,7 +231,7 @@ def export_report_excel(year: str, semester: int = 1, user: dict = Depends(sessi
 
   <h2>III. BẢNG TỔNG HỢP CÁC ĐỢT XÉT DANH SÁCH NGUỒN TRONG NĂM HỌC</h2>
   {html_table(
-      ["STT", "Tên đợt", "Đơn vị", "Học kỳ xét", "Ngày lập", "Số học viên", "Trạng thái duyệt", "Ngày duyệt", "Ý kiến chi ủy"],
+      ["STT", "Tên đợt", "Đơn vị", "Học kỳ xét", "Ngày lập", "Số học viên", "Trạng thái duyệt", "Ngày duyệt", "Ý kiến Phòng CT"],
       list_rows,
       numeric_from=99,
   )}
@@ -254,7 +254,7 @@ def export_report_excel(year: str, semester: int = 1, user: dict = Depends(sessi
 
 @router.get("/api/criteria")
 def criteria(user: dict = Depends(session)):
-    role(user, "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     with connect() as connection:
         return all_rows(
             connection.cursor().execute(
@@ -332,7 +332,7 @@ def delete_criteria(identity: int, user: dict = Depends(csrf)):
 
 @router.patch("/api/criteria/{identity}/approve")
 def approve_criteria(identity: int, user: dict = Depends(csrf)):
-    role(user, "chiuy")
+    role(user, "pct")
     with transaction() as connection:
         cursor = connection.cursor()
         cursor.execute(
@@ -347,10 +347,10 @@ def approve_criteria(identity: int, user: dict = Depends(csrf)):
 
 @router.get("/api/plans")
 def plans(user: dict = Depends(session)):
-    role(user, "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     query = "SELECT p.Id,p.TenKeHoach,p.NamHoc,p.DonVi,p.ChiTieuNguon,p.TrangThaiDuyet FROM KEHOACHPTD p"
     params = []
-    if user["MaNhom"] in ("canbo", "chiuy"):
+    if user["MaNhom"] == "canbo":
         query += " WHERE p.DonVi=?"
         params.append(user["PhamViDonVi"])
     query += " ORDER BY p.Id DESC"
@@ -439,15 +439,14 @@ def delete_plan(identity: int, user: dict = Depends(csrf)):
 
 @router.patch("/api/plans/{identity}/approve")
 def approve_plan(identity: int, user: dict = Depends(csrf)):
-    role(user, "chiuy")
+    role(user, "pct")
     with transaction() as connection:
         cursor = connection.cursor()
         cursor.execute(
-            "UPDATE KEHOACHPTD SET TrangThaiDuyet=3 WHERE Id=? AND DonVi=? AND TrangThaiDuyet<>3",
+            "UPDATE KEHOACHPTD SET TrangThaiDuyet=3 WHERE Id=? AND TrangThaiDuyet<>3",
             identity,
-            user["PhamViDonVi"],
         )
         if cursor.rowcount != 1:
-            fail("Không tìm thấy kế hoạch chờ duyệt trong đơn vị")
+            fail("Không tìm thấy kế hoạch chờ duyệt")
         audit(cursor, user, "APPROVE", "KEHOACHPTD", str(identity))
     return {"ok": True}

@@ -154,12 +154,9 @@ def bulk_results(data: dict, user: dict = Depends(csrf)):
 def classes(user: dict = Depends(session)):
     query = "SELECT l.DonVi,l.KhoaHoc,l.Lop FROM DANHMUCLOP l"
     args = []
-    if user["MaNhom"] in ("canbo", "chiuy"):
+    if user["MaNhom"] == "canbo":
         query += " WHERE l.DonVi=?"
         args.append(user["PhamViDonVi"])
-    elif user["MaNhom"] == "hocvien":
-        query += " WHERE EXISTS(SELECT 1 FROM HOCVIEN h WHERE h.MaHV=? AND h.DonVi=l.DonVi AND h.KhoaHoc=l.KhoaHoc)"
-        args.append(user["MaHV"])
     with connect() as connection:
         return all_rows(
             connection.cursor().execute(
@@ -172,12 +169,9 @@ def classes(user: dict = Depends(session)):
 def units(user: dict = Depends(session)):
     query = "SELECT DISTINCT DonVi FROM HOCVIEN"
     args = []
-    if user["MaNhom"] in ("canbo", "chiuy"):
+    if user["MaNhom"] == "canbo":
         query += " WHERE DonVi=?"
         args.append(user["PhamViDonVi"])
-    elif user["MaNhom"] == "hocvien":
-        query += " WHERE MaHV=?"
-        args.append(user["MaHV"])
     with connect() as connection:
         return [
             row[0]
@@ -189,10 +183,10 @@ def units(user: dict = Depends(session)):
 
 @router.get("/api/certificates")
 def certificates(user: dict = Depends(session)):
-    role(user, "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     query = "SELECT g.MaHV,h.HoTen,h.DonVi,g.SoGiay,g.NgayCap FROM GIAYCNBD g JOIN HOCVIEN h ON h.MaHV=g.MaHV"
     args = []
-    if user["MaNhom"] != "tochuc":
+    if user["MaNhom"] == "canbo":
         query += " WHERE h.DonVi=?"
         args.append(user["PhamViDonVi"])
     with connect() as connection:
@@ -281,12 +275,9 @@ def students(
         fail("Tiêu chí sắp xếp không hợp lệ")
     query = "SELECT MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email,TrangThai FROM HOCVIEN WHERE (MaHV LIKE ? OR HoTen LIKE ?)"
     params: list = [f"%{q[:60]}%", f"%{q[:60]}%"]
-    if user["MaNhom"] in ("canbo", "chiuy"):
+    if user["MaNhom"] == "canbo":
         query += " AND DonVi=?"
         params.append(user["PhamViDonVi"])
-    if user["MaNhom"] == "hocvien":
-        query += " AND MaHV=?"
-        params.append(user["MaHV"])
     if cohort:
         if not re.fullmatch(r"K[0-9]{2}", cohort):
             fail("Khóa học không hợp lệ")
@@ -309,14 +300,14 @@ def students(
 
 @router.post("/api/students")
 def create_student(data: dict, user: dict = Depends(csrf)):
-    role(user, "canbo", "quantri")
+    role(user, "canbo")
     code = student_code(text(data, "MaHV", 9))
     name, school_class, course, birthday, email = student_details(data)
-    unit = user["PhamViDonVi"] if user["MaNhom"] == "canbo" else text(data, "DonVi", 40)
+    unit = user["PhamViDonVi"]
     if not unit or len(unit) > 40:
         fail("Cần đơn vị quản lý hợp lệ")
     checked_unit(unit, course)
-    if user["MaNhom"] == "canbo" and data.get("DonVi") and data["DonVi"] != unit:
+    if data.get("DonVi") and data["DonVi"] != unit:
         fail("Chỉ thêm học viên trong đơn vị quản lý", 403)
     with transaction() as connection:
         cursor = connection.cursor()
@@ -339,40 +330,19 @@ def create_student(data: dict, user: dict = Depends(csrf)):
 
 @router.patch("/api/students/{code}")
 def edit_student(code: str, data: dict, user: dict = Depends(csrf)):
-    role(user, "canbo", "quantri")
+    role(user, "canbo")
     if "MaHV" in data and data["MaHV"] != code:
         fail("Không thể đổi mã của học viên đang sửa", 409)
     with transaction() as connection:
         cursor = connection.cursor()
-        if user["MaNhom"] == "canbo":
-            current = student_row(cursor, code, user)
-        else:
-            current = one_row(
-                cursor.execute(
-                    "SELECT MaHV,HoTen,NgaySinh,DonVi,Lop,KhoaHoc,Email FROM HOCVIEN WITH (UPDLOCK) WHERE MaHV=?",
-                    code,
-                )
-            )
-            if not current:
-                fail("Không tìm thấy học viên", 404)
+        current = student_row(cursor, code, user)
         name, school_class, course, birthday, email = student_details(
             {**data, "MaHV": code}, current
         )
-        unit = (
-            current["DonVi"]
-            if user["MaNhom"] == "canbo"
-            else text({**current, **data}, "DonVi", 40)
-        )
-        if not unit or len(unit) > 40:
-            fail("Cần đơn vị quản lý hợp lệ")
+        unit = current["DonVi"]
         checked_unit(unit, course)
-        if user["MaNhom"] == "canbo" and data.get("DonVi") and data["DonVi"] != unit:
+        if data.get("DonVi") and data["DonVi"] != unit:
             fail("Không được đổi đơn vị quản lý của học viên", 403)
-        if (
-            unit != current["DonVi"]
-            and cursor.execute("SELECT 1 FROM CT_DSNGUON WHERE MaHV=?", code).fetchone()
-        ):
-            fail("Học viên đã gắn danh sách nguồn, không đổi đơn vị trực tiếp", 409)
         school_class = checked_class(cursor, unit, course, school_class)
         cursor.execute(
             "UPDATE HOCVIEN SET HoTen=?,DonVi=?,Lop=?,KhoaHoc=?,NgaySinh=?,Email=? WHERE MaHV=?",
@@ -390,16 +360,11 @@ def edit_student(code: str, data: dict, user: dict = Depends(csrf)):
 
 @router.delete("/api/students/{code}")
 def delete_student(code: str, user: dict = Depends(csrf)):
-    role(user, "canbo", "quantri")
+    role(user, "canbo")
     try:
         with transaction() as connection:
             cursor = connection.cursor()
-            if user["MaNhom"] == "canbo":
-                student_row(cursor, code, user)
-            elif not cursor.execute(
-                "SELECT 1 FROM HOCVIEN WHERE MaHV=?", code
-            ).fetchone():
-                fail("Không tìm thấy học viên", 404)
+            student_row(cursor, code, user)
             cursor.execute("DELETE HOCVIEN WHERE MaHV=?", code)
             audit(cursor, user, "DELETE", "HOCVIEN", code)
     except pyodbc.IntegrityError:
@@ -431,10 +396,10 @@ def delete_result(identity: int, user: dict = Depends(csrf)):
 
 @router.get("/api/source-lists")
 def source_lists(user: dict = Depends(session)):
-    role(user, "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     query = "SELECT d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.HocKyXet,d.NamHocKetQua,d.HocKyKetQua,d.TrangThaiDuyet,d.YKien,d.PhienBan,COUNT(c.Id) AS SoHocVien,STRING_AGG(CONVERT(NVARCHAR(MAX),c.MaHV),N',') AS MaHVList FROM DSNGUON d LEFT JOIN CT_DSNGUON c ON c.DsNguonId=d.Id"
     params = []
-    if user["MaNhom"] != "tochuc":
+    if user["MaNhom"] == "canbo":
         query += " WHERE d.DonVi=?"
         params.append(user["PhamViDonVi"])
     query += " GROUP BY d.Id,d.TenDot,d.DonVi,d.NamHoc,d.NgayLap,d.HocKyXet,d.NamHocKetQua,d.HocKyKetQua,d.TrangThaiDuyet,d.YKien,d.PhienBan ORDER BY d.Id DESC"
@@ -444,7 +409,7 @@ def source_lists(user: dict = Depends(session)):
 
 @router.get("/api/source-lists/{identity}/print", response_class=HTMLResponse)
 def print_source_list(identity: int, user: dict = Depends(session)):
-    role(user, "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     with transaction() as connection:
         cursor = connection.cursor()
         source = one_row(
@@ -455,7 +420,7 @@ def print_source_list(identity: int, user: dict = Depends(session)):
             )
         )
         if not source or (
-            user["MaNhom"] != "tochuc" and source["DonVi"] != user["PhamViDonVi"]
+            user["MaNhom"] == "canbo" and source["DonVi"] != user["PhamViDonVi"]
         ):
             fail("Không tìm thấy danh sách trong phạm vi được xem", 404)
         students = all_rows(
@@ -474,7 +439,9 @@ def print_source_list(identity: int, user: dict = Depends(session)):
         f"<td>{escape(item['HoTen'])}</td><td>{escape(item['Lop'] or '')}</td></tr>"
         for index, item in enumerate(students, 1)
     )
-    note = f"<p>Ý kiến chi ủy: {escape(source['YKien'])}</p>" if source["YKien"] else ""
+    note = (
+        f"<p>Ý kiến Phòng CT: {escape(source['YKien'])}</p>" if source["YKien"] else ""
+    )
     approved = (
         f" · Ngày xét: {escape(str(source['NgayDuyet']))}"
         if source["NgayDuyet"]
@@ -495,7 +462,7 @@ def print_source_list(identity: int, user: dict = Depends(session)):
         "<table><thead><tr><th>STT</th><th>Mã học viên</th><th>Họ tên</th><th>Lớp</th></tr></thead>"
         f"<tbody>{rows}</tbody></table>{note}"
         "<div class='sign'><span>Người lập<br><em>(Ký, ghi rõ họ tên)</em></span>"
-        "<span>Chi ủy<br><em>(Ký, ghi rõ họ tên)</em></span></div>"
+        "<span>Phòng CT<br><em>(Ký, ghi rõ họ tên)</em></span></div>"
         "<p><button onclick='window.print()'>In danh sách</button></p></body></html>",
         headers={
             "Cache-Control": "no-store",
@@ -603,7 +570,7 @@ def candidates(
     source: int | None = None,
     user: dict = Depends(session),
 ):
-    role(user, "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     from ..services.source import assess
 
     with connect() as connection:
@@ -618,7 +585,7 @@ def candidates(
             )
             if (
                 not record
-                or user["MaNhom"] != "tochuc"
+                or user["MaNhom"] == "canbo"
                 and record["DonVi"] != user["PhamViDonVi"]
             ):
                 fail("Không tìm thấy danh sách trong đơn vị", 404)

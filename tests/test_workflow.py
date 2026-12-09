@@ -19,9 +19,8 @@ def clients():
         role_clients = {}
         for role, name in {
             "canbo": "canbo1",
-            "chiuy": "chiuy1",
+            "pct": "pct1",
             "tochuc": "tochuc1",
-            "hocvien": "hocvien1",
             "quantri": "admin",
         }.items():
             client = TestClient(app)
@@ -65,7 +64,7 @@ def ok(response):
 def test_demo_roster_has_all_courses_and_history(clients):
     from collections import Counter
 
-    tc, cb, hv, admin = [clients[k] for k in ("tochuc", "canbo", "hocvien", "quantri")]
+    tc, cb, pct, admin = [clients[k] for k in ("tochuc", "canbo", "pct", "quantri")]
     roster = ok(tc.get("/api/students"))
     assert Counter(x["KhoaHoc"] for x in roster) == dict(
         K58=200, K59=200, K60=200, K61=200
@@ -80,9 +79,9 @@ def test_demo_roster_has_all_courses_and_history(clients):
     for student in (roster[0], roster[230], roster[-1]):
         assert ok(tc.get("/api/students", params={"q": student["MaHV"]}))[0] == student
     assert len(ok(cb.get("/api/students"))) < 200
-    assert len(ok(hv.get("/api/students"))) == 1
+    assert ok(pct.get("/api/students")) == roster
     assert ok(cb.get("/api/students", params={"unit": "Hệ 3"})) == []
-    assert len(ok(admin.get("/api/users"))) == 40
+    assert len(ok(admin.get("/api/users"))) == 20
     with connect() as connection:
         cursor = connection.cursor()
         assert cursor.execute("SELECT COUNT(*) FROM KETQUAHTRL").fetchval() == 3920
@@ -97,7 +96,7 @@ def test_demo_roster_has_all_courses_and_history(clients):
 
 
 def test_source_decisions_and_approval(clients):
-    cb, cy = clients["canbo"], clients["chiuy"]
+    cb, cy = clients["canbo"], clients["pct"]
     data = ok(cb.get("/api/candidates?year=2026-2027"))
     assert data["summary"][0]["ChiTieu"] == 12
     assert data["summary"][0]["TrongNguon"] == 3
@@ -163,34 +162,33 @@ def test_source_decisions_and_approval(clients):
 
 
 def test_students_privacy_and_session_audit(clients):
-    admin, cb, cy, hv = [clients[x] for x in ("quantri", "canbo", "chiuy", "hocvien")]
+    admin, cb, cy = [clients[x] for x in ("quantri", "canbo", "pct")]
     assert (
         post(cb, "/api/students", dict(MaHV="BAD", HoTen="Sai mã")).status_code == 400
     )
     ok(
         post(
-            admin,
+            cb,
             "/api/students",
             dict(
                 MaHV="202399901",
                 HoTen="Trần An",
-                DonVi="Hệ 3",
-                Lop="DKNN",
+                DonVi="Đại đội 159, Tiểu đoàn 1",
+                Lop="CNTT3",
                 KhoaHoc="K59",
                 NgaySinh="2004-03-15",
             ),
         )
     )
     assert (
-        patch(cb, "/api/students/202399901", dict(HoTen="Sai phạm vi")).status_code
+        patch(cy, "/api/students/202399901", dict(HoTen="Sai phạm vi")).status_code
         == 403
     )
     assert admin.get("/api/students/202301201/results").status_code == 403
-    assert hv.get("/api/students/202301207/results").status_code == 403
-    assert hv.get("/api/students/202301201/results").status_code == 200
+    assert cy.get("/api/students/202301201/results").status_code == 200
     req = ok(
         post(
-            hv,
+            cb,
             "/api/corrections",
             dict(
                 MaHV="202301201",
@@ -213,10 +211,8 @@ def test_students_privacy_and_session_audit(clients):
         next(x for x in ok(cb.get("/api/students")) if x["MaHV"] == "202301201")["Lop"]
         == "CNTT2"
     )
-    assert hv.get("/api/audit/verify").status_code == 403
-    actor = next(
-        x for x in ok(admin.get("/api/users")) if x["TenDangNhap"] == "hocvien1"
-    )
+    assert cb.get("/api/audit/verify").status_code == 403
+    actor = next(x for x in ok(admin.get("/api/users")) if x["TenDangNhap"] == "canbo1")
     sessions = ok(admin.get(f"/api/audit/users/{actor['Id']}/sessions"))
     assert sessions[0]["PhienId"]
     entries = ok(
@@ -228,7 +224,7 @@ def test_students_privacy_and_session_audit(clients):
     assert ok(admin.get("/api/audit/verify"))["valid"]
     request = ok(
         post(
-            hv,
+            cb,
             "/api/corrections",
             dict(
                 MaHV="202301201",
@@ -250,11 +246,11 @@ def test_students_privacy_and_session_audit(clients):
     assert next(x for x in ok(cb.get("/api/source-lists")) if x["Id"] == 1)[
         "TenDot"
     ].endswith("(điều chỉnh)")
-    ok(delete(admin, "/api/students/202399901"))
+    ok(delete(cb, "/api/students/202399901"))
 
 
 def test_reports_permissions_and_removed_modules(clients):
-    admin, cb, cy, tc = [clients[x] for x in ("quantri", "canbo", "chiuy", "tochuc")]
+    admin, cb, cy, tc = [clients[x] for x in ("quantri", "canbo", "pct", "tochuc")]
     rows = ok(tc.get("/api/reports?year=2026-2027"))
     assert len(rows) > 1 and sum(x["SoHocVien"] for x in rows) == 800
     assert len(ok(cb.get("/api/reports?year=2026-2027"))) == 1
@@ -415,23 +411,21 @@ def test_configuration_crud_and_accounts(clients):
 
 
 def test_correction_targets_match_user_scope(clients):
-    hv, cb, tc, admin = [clients[x] for x in ("hocvien", "canbo", "tochuc", "quantri")]
-    target = ok(hv.get("/api/correction-targets?student=202301201"))
+    pct, cb, tc, admin = [clients[x] for x in ("pct", "canbo", "tochuc", "quantri")]
+    target = ok(pct.get("/api/correction-targets?student=202301201"))
     assert target["student"]["MaHV"] == "202301201"
     assert any(row["Id"] == 1 for row in target["sources"])
     assert set(target["sources"][0]) == {"Id", "TenDot", "YKien"}
-    assert hv.get("/api/correction-targets?student=202301207").status_code == 403
+    assert pct.get("/api/correction-targets?student=202301207").status_code == 200
     assert cb.get("/api/correction-targets?student=202201202").status_code == 403
     assert tc.get("/api/correction-targets?student=202201202").status_code == 200
     assert admin.get("/api/correction-targets?student=202301201").status_code == 403
 
 
 def test_unit_choices_and_correction_owner(clients):
-    cb, cy, tc, hv, admin = [
-        clients[key] for key in ("canbo", "chiuy", "tochuc", "hocvien", "quantri")
-    ]
+    cb, cy, tc, admin = [clients[key] for key in ("canbo", "pct", "tochuc", "quantri")]
     assert ok(cb.get("/api/units")) == ["Đại đội 159, Tiểu đoàn 1"]
-    assert ok(hv.get("/api/units")) == ["Đại đội 159, Tiểu đoàn 1"]
+    assert ok(cy.get("/api/units")) == ok(tc.get("/api/units"))
     assert "Hệ 3" in ok(tc.get("/api/units"))
     assert ok(admin.get("/api/units")) == ok(tc.get("/api/units"))
     identity = ok(
@@ -461,7 +455,7 @@ def test_unit_choices_and_correction_owner(clients):
 
 
 def test_result_crud_keeps_selected_subject(clients):
-    cb, cy = clients["canbo"], clients["chiuy"]
+    cb, cy = clients["canbo"], clients["pct"]
     codes = ("202399941", "202399942")
     for code, name in zip(codes, ("Nguyễn Minh Phúc", "Trần Minh Châu")):
         ok(
@@ -649,7 +643,7 @@ def test_result_input_rejects_invalid_numbers_and_periods(clients, changed):
 def test_three_latest_semesters_and_approval_locks(clients):
     from app.services.source import period_window
 
-    cb, cy = clients["canbo"], clients["chiuy"]
+    cb, cy = clients["canbo"], clients["pct"]
     code = "202399950"
     ok(
         post(
@@ -769,7 +763,7 @@ def test_three_latest_semesters_and_approval_locks(clients):
 
 
 def test_invalid_configuration_and_correction_fields(clients):
-    tc, hv, admin = clients["tochuc"], clients["hocvien"], clients["quantri"]
+    tc, cb, admin = clients["tochuc"], clients["canbo"], clients["quantri"]
     criterion = dict(
         TenDot="Ràng buộc",
         NamHoc="2027-2028",
@@ -802,7 +796,7 @@ def test_invalid_configuration_and_correction_fields(clients):
     ]:
         assert (
             post(
-                hv,
+                cb,
                 "/api/corrections",
                 dict(
                     MaHV="202301201",
@@ -1056,7 +1050,7 @@ def test_result_years_reject_unfinished_year_for_all_write_routes(clients):
 
 
 def test_admin_opens_next_semester_and_source_window_stays_fixed(clients):
-    admin, cb, tc = clients["quantri"], clients["canbo"], clients["tochuc"]
+    admin, cb = clients["quantri"], clients["canbo"]
 
     def put(actor, period):
         return actor.put(
@@ -1138,18 +1132,15 @@ def test_admin_opens_next_semester_and_source_window_stays_fixed(clients):
 
 
 def test_class_catalog_matches_role_unit_and_course(clients):
-    cb, cy, hv, tc, admin = [
-        clients[x] for x in ("canbo", "chiuy", "hocvien", "tochuc", "quantri")
-    ]
+    cb, cy, tc, admin = [clients[x] for x in ("canbo", "pct", "tochuc", "quantri")]
     local = ok(cb.get("/api/classes"))
     assert {r["Lop"] for r in local} == {"CNTT1", "CNTT2", "CNTT3"}
     assert all(
         r["DonVi"] == "Đại đội 159, Tiểu đoàn 1" and r["KhoaHoc"] == "K59"
         for r in local
     )
-    assert ok(cy.get("/api/classes")) == local and ok(hv.get("/api/classes")) == local
     global_rows = ok(admin.get("/api/classes"))
-    assert global_rows == ok(tc.get("/api/classes"))
+    assert global_rows == ok(tc.get("/api/classes")) == ok(cy.get("/api/classes"))
     assert len({r["DonVi"] for r in global_rows}) == 17
     assert {r["KhoaHoc"] for r in global_rows} == {"K58", "K59", "K60", "K61"}
 
@@ -1172,7 +1163,7 @@ def test_student_class_is_checked_in_form_csv_and_corrections(clients, school_cl
     )
     assert (
         post(
-            clients["hocvien"],
+            clients["canbo"],
             "/api/corrections",
             dict(
                 MaHV="202301201",
@@ -1200,6 +1191,7 @@ def test_existing_class_stays_available_after_its_last_student_is_deleted(client
             "Lớp demo",
         )
         connection.commit()
+
     code = "202399962"
     data = dict(
         MaHV=code,
@@ -1229,3 +1221,270 @@ def test_existing_class_stays_available_after_its_last_student_is_deleted(client
             "Lớp demo",
         )
         connection.commit()
+
+
+def test_pct_reads_all_units_and_filters_without_editing_students(clients):
+    pct, tc = clients["pct"], clients["tochuc"]
+    assert ok(pct.get("/api/me"))["user"]["PhamViDonVi"] is None
+    for path in (
+        "students",
+        "units",
+        "classes",
+        "certificates",
+        "source-lists",
+        "plans",
+    ):
+        assert ok(pct.get("/api/" + path)) == ok(tc.get("/api/" + path))
+    units = ok(pct.get("/api/units"))
+    assert len(units) == 17 and "Hệ 3" in units
+    for unit in units:
+        roster = ok(pct.get("/api/students", params={"unit": unit}))
+        assert roster and all(x["DonVi"] == unit for x in roster)
+        assert pct.get(f"/api/students/{roster[0]['MaHV']}/results").status_code == 200
+        for path in ("candidates", "reports/detail"):
+            data = ok(
+                pct.get("/api/" + path, params={"year": "2026-2027", "unit": unit})
+            )
+            assert data["summary"] and all(x["DonVi"] == unit for x in data["summary"])
+    report = ok(pct.get("/api/reports/detail?year=2026-2027"))
+    assert report["meta"]["PhamViDonVi"] == "Toàn Học viện"
+    assert len(report["summary"]) == 17
+    export = pct.get("/api/reports/export-excel?year=2026-2027")
+    assert export.status_code == 200 and all(unit in export.text for unit in units)
+    for source in ok(pct.get("/api/source-lists")):
+        assert pct.get(f"/api/source-lists/{source['Id']}/print").status_code == 200
+        scoped = ok(
+            pct.get(
+                "/api/candidates",
+                params={"year": source["NamHoc"], "source": source["Id"]},
+            )
+        )
+        assert all(x["DonVi"] == source["DonVi"] for x in scoped["items"])
+
+
+@pytest.mark.parametrize("group", ["pct", "tochuc", "quantri"])
+def test_only_managing_staff_can_change_student_data(clients, group):
+    actor = clients[group]
+    assert post(actor, "/api/students", {}).status_code == 403
+    assert (
+        patch(actor, "/api/students/202301201", {"HoTen": "Nguyễn Văn An"}).status_code
+        == 403
+    )
+    assert delete(actor, "/api/students/202301201").status_code == 403
+    for path in (
+        "/api/students/bulk",
+        "/api/results/bulk",
+        "/api/students/202301201/results",
+        "/api/actions/1.1",
+    ):
+        assert post(actor, path, {"rows": [{}]}).status_code == 403
+    assert patch(actor, "/api/results/1", {}).status_code == 403
+    assert delete(actor, "/api/results/1").status_code == 403
+
+
+@pytest.mark.parametrize("group", ["hocvien", "chiuy"])
+def test_admin_cannot_assign_retired_roles(clients, group):
+    admin = clients["quantri"]
+    data = dict(
+        TenDangNhap="retiredrole",
+        HoTen="Nguyễn Văn An",
+        MaNhom=group,
+        MatKhau="Example@12345",
+        PhamViDonVi="Hệ 3",
+        MaHV="202301201",
+    )
+    assert post(admin, "/api/users", data).status_code == 400
+    target = next(
+        x for x in ok(admin.get("/api/users")) if x["TenDangNhap"] == "canbo258"
+    )
+    assert patch(admin, f"/api/users/{target['Id']}", data).status_code == 400
+
+
+def test_pct_approves_other_battalion_source_and_plan(clients):
+    pct, tc = clients["pct"], clients["tochuc"]
+    with TestClient(app) as cb:
+        cb.csrf = ok(
+            cb.post("/api/login", json=dict(username="canbo259", password="Demo@12345"))
+        )["csrf"]
+        candidates = ok(cb.get("/api/candidates?year=2026-2027"))["items"]
+        candidate = next(x for x in candidates if x["eligible"] and not x["TrongNguon"])
+        identity = ok(
+            post(
+                cb,
+                "/api/actions/1.2",
+                dict(
+                    TenDot="Nguồn Tiểu đoàn 2 kiểm thử PCT",
+                    DonVi=candidate["DonVi"],
+                    NamHoc="2026-2027",
+                    HocKyXet=1,
+                    NgayLap=date.today().isoformat(),
+                    MaHVList=candidate["MaHV"],
+                ),
+            )
+        )["list_id"]
+        # Global review must still reject a member from another unit.
+        with connect() as connection:
+            connection.cursor().execute(
+                "INSERT CT_DSNGUON(DsNguonId,MaHV) VALUES(?,?)", identity, "202301201"
+            )
+            connection.commit()
+        assert (
+            post(
+                pct, "/api/actions/1.3", dict(DsNguonId=identity, KetQua="Thông qua")
+            ).status_code
+            == 403
+        )
+        with connect() as connection:
+            connection.cursor().execute(
+                "DELETE CT_DSNGUON WHERE DsNguonId=? AND MaHV=?", identity, "202301201"
+            )
+            connection.commit()
+        ok(post(pct, "/api/actions/1.3", dict(DsNguonId=identity, KetQua="Thông qua")))
+        source = next(
+            x for x in ok(pct.get("/api/source-lists")) if x["Id"] == identity
+        )
+        assert source["TrangThaiDuyet"] == 3 and source["DonVi"] == candidate["DonVi"]
+    plan = ok(
+        post(
+            tc,
+            "/api/plans",
+            dict(
+                TenKeHoach="Chỉ tiêu Tiểu đoàn 4",
+                NamHoc="2027-2028",
+                DonVi="Đại đội 459, Tiểu đoàn 4",
+                ChiTieuNguon=8,
+            ),
+        )
+    )["id"]
+    ok(patch(pct, f"/api/plans/{plan}/approve"))
+    assert (
+        next(x for x in ok(pct.get("/api/plans")) if x["Id"] == plan)["TrangThaiDuyet"]
+        == 3
+    )
+
+
+def test_legacy_roles_migrate_without_losing_history_or_restoring_revoked_rights(
+    clients,
+):
+    from app.config import ROOT
+    from app.repositories.database import run_script
+    from app.services.security import password_hash
+
+    connection = connect()
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "INSERT NHOMNGUOIDUNG VALUES(N'chiuy',N'Chi ủy'),(N'hocvien',N'Học viên')"
+        )
+        identity = cursor.execute(
+            "SELECT Id FROM NGUOIDUNG WHERE TenDangNhap=N'pct1'"
+        ).fetchval()
+        cursor.execute("DELETE PHANQUYEN WHERE MaNhom=N'pct'")
+        cursor.execute("INSERT PHANQUYEN VALUES(N'chiuy',N'STEP:1.3')")
+        cursor.execute(
+            "UPDATE NGUOIDUNG SET MaNhom=N'chiuy',TenDangNhap=N'chiuy1',PhamViDonVi=N'Đại đội 159, Tiểu đoàn 1' WHERE Id=?",
+            identity,
+        )
+        cursor.execute(
+            "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,MaHV) VALUES(N'hocvien-old',?,N'hocvien',N'Nguyễn Văn An',N'202301201')",
+            password_hash("Demo@12345"),
+        )
+        student_id = cursor.execute(
+            "SELECT Id FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien-old'"
+        ).fetchval()
+        cursor.execute(
+            "INSERT PHIENDANGNHAP(TokenHash,NguoiDungId,CsrfToken,HetHan) VALUES(?,?,?,DATEADD(day,1,SYSUTCDATETIME()))",
+            "a" * 64,
+            student_id,
+            "b" * 64,
+        )
+        counts = tuple(
+            cursor.execute(
+                "SELECT (SELECT COUNT(*) FROM HOCVIEN),(SELECT COUNT(*) FROM NHATKYTHAOTAC),(SELECT COUNT(*) FROM YEUCAUDIEUCHINH)"
+            ).fetchone()
+        )
+        run_script(cursor, ROOT / "db/staff_roles.sql")
+        assert tuple(
+            cursor.execute(
+                "SELECT MaNhom,PhamViDonVi FROM NGUOIDUNG WHERE Id=?", identity
+            ).fetchone()
+        ) == ("pct", None)
+        assert (
+            cursor.execute(
+                "SELECT TenDangNhap FROM NGUOIDUNG WHERE Id=?", identity
+            ).fetchval()
+            == "pct1"
+        )
+        assert (
+            cursor.execute(
+                "SELECT HoatDong FROM NGUOIDUNG WHERE Id=?", student_id
+            ).fetchval()
+            == 0
+        )
+        assert not cursor.execute(
+            "SELECT 1 FROM PHIENDANGNHAP WHERE NguoiDungId=?", student_id
+        ).fetchone()
+        assert (
+            tuple(
+                cursor.execute(
+                    "SELECT (SELECT COUNT(*) FROM HOCVIEN),(SELECT COUNT(*) FROM NHATKYTHAOTAC),(SELECT COUNT(*) FROM YEUCAUDIEUCHINH)"
+                ).fetchone()
+            )
+            == counts
+        )
+        cursor.execute("DELETE PHANQUYEN WHERE MaNhom=N'pct'")
+        run_script(cursor, ROOT / "db/staff_roles.sql")
+        assert not cursor.execute(
+            "SELECT 1 FROM PHANQUYEN WHERE MaNhom=N'pct'"
+        ).fetchone()
+    finally:
+        connection.rollback()
+        connection.close()
+
+
+def test_retired_student_login_session_and_reactivation_are_blocked(clients):
+    from app.services.security import password_hash, token_hash
+
+    with connect() as connection:
+        cursor = connection.cursor()
+        cursor.execute("INSERT NHOMNGUOIDUNG VALUES(N'hocvien',N'Học viên')")
+        cursor.execute(
+            "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,MaHV) VALUES(N'hocvien-old',?,N'hocvien',N'Nguyễn Văn An',N'202301201')",
+            password_hash("Demo@12345"),
+        )
+        identity = cursor.execute(
+            "SELECT Id FROM NGUOIDUNG WHERE TenDangNhap=N'hocvien-old'"
+        ).fetchval()
+        cursor.execute(
+            "INSERT PHIENDANGNHAP(TokenHash,NguoiDungId,CsrfToken,HetHan) VALUES(?,?,?,DATEADD(day,1,SYSUTCDATETIME()))",
+            token_hash("retired-session"),
+            identity,
+            "c" * 64,
+        )
+        connection.commit()
+    try:
+        client = TestClient(app)
+        try:
+            assert (
+                client.post(
+                    "/api/login",
+                    json=dict(username="hocvien-old", password="Demo@12345"),
+                ).status_code
+                == 401
+            )
+            client.cookies.set("httt_session", "retired-session")
+            assert client.get("/api/students").status_code == 401
+        finally:
+            client.close()
+        assert (
+            patch(
+                clients["quantri"], f"/api/users/{identity}/active", dict(active=True)
+            ).status_code
+            == 400
+        )
+    finally:
+        with connect() as connection:
+            cursor = connection.cursor()
+            cursor.execute("DELETE PHIENDANGNHAP WHERE NguoiDungId=?", identity)
+            cursor.execute("UPDATE NGUOIDUNG SET HoatDong=0 WHERE Id=?", identity)
+            connection.commit()

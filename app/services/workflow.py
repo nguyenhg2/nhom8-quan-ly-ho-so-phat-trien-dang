@@ -33,10 +33,8 @@ def student_row(cursor, student: str, user: dict):
     )
     if not record:
         fail("Không tìm thấy học viên", 404)
-    if user["MaNhom"] in ("canbo", "chiuy") and record["DonVi"] != user["PhamViDonVi"]:
+    if user["MaNhom"] == "canbo" and record["DonVi"] != user["PhamViDonVi"]:
         fail("Hồ sơ nằm ngoài phạm vi đơn vị", 403)
-    if user["MaNhom"] == "hocvien" and record["MaHV"] != user["MaHV"]:
-        fail("Chỉ được xem hồ sơ của mình", 403)
     if user["MaNhom"] == "quantri":
         fail("Quản trị không được xem nội dung hồ sơ", 403)
     return record
@@ -159,7 +157,7 @@ def perform(cursor, code: str, data: dict, user: dict) -> dict:
             student,
         ).fetchval()
         if first is None:
-            fail("Học viên chưa thuộc danh sách nguồn đã được chi bộ thông qua")
+            fail("Học viên chưa thuộc danh sách nguồn đã được Phòng CT thông qua")
         number = text(data, "SoGiay", 80)
         day = as_date(data, "NgayCap", future=False)
         if day < first:
@@ -228,11 +226,19 @@ def create_source(cursor, data: dict, user: dict) -> dict:
 
 
 def validate_source_candidates(
-    cursor, codes: list[str], year: str, user: dict, semester=1, end_period=None
+    cursor,
+    codes: list[str],
+    year: str,
+    user: dict,
+    semester=1,
+    end_period=None,
+    unit=None,
 ):
     from .source import assess
 
-    result = assess(cursor, year, user, semester=semester, end_period=end_period)
+    result = assess(
+        cursor, year, user, unit=unit, semester=semester, end_period=end_period
+    )
     by_code = {item["MaHV"]: item for item in result["items"]}
     for code in codes:
         if code not in by_code:
@@ -251,8 +257,6 @@ def approve_source(cursor, data: dict, user: dict) -> dict:
     )
     if not record:
         fail("Không tìm thấy danh sách nguồn", 404)
-    if record["DonVi"] != user["PhamViDonVi"]:
-        fail("Danh sách ngoài phạm vi đơn vị", 403)
     if record["TrangThaiDuyet"] == 3:
         fail("Danh sách đã thông qua và bị khóa")
     if value(data, "KetQua") not in ("Thông qua", "Yêu cầu điều chỉnh"):
@@ -277,7 +281,13 @@ def approve_source(cursor, data: dict, user: dict) -> dict:
             else None
         )
         assessment = validate_source_candidates(
-            cursor, codes, period["NamHoc"], user, period["HocKyXet"], frozen
+            cursor,
+            codes,
+            period["NamHoc"],
+            user,
+            period["HocKyXet"],
+            frozen,
+            unit=record["DonVi"],
         )
         ending = assessment["periods"][0]
     opinion = text(data, "YKien", 1000, False)

@@ -46,7 +46,7 @@ def value(data, key, required=True):
     item = data.get(key)
     if item is None or isinstance(item, str) and not item.strip():
         if required:
-            fail(f"Cần nhập {LABELS.get(key,key).lower()}")
+            fail(f"Cần nhập {LABELS.get(key, key).lower()}")
         return None
     return item.strip() if isinstance(item, str) else item
 
@@ -60,7 +60,7 @@ def text(data, key, maximum, required=True):
         or len(item) > maximum
         or any(ord(c) < 32 and c not in "\n\r\t" for c in item)
     ):
-        fail(f"{LABELS.get(key,key)} phải là văn bản tối đa {maximum} ký tự")
+        fail(f"{LABELS.get(key, key)} phải là văn bản tối đa {maximum} ký tự")
     return item
 
 
@@ -74,10 +74,10 @@ def full_name(data, key="HoTen"):
 def as_int(data, key):
     raw = value(data, key)
     if isinstance(raw, bool) or not re.fullmatch(r"[0-9]{1,10}", str(raw)):
-        fail(f"{LABELS.get(key,key)} phải là số nguyên")
+        fail(f"{LABELS.get(key, key)} phải là số nguyên")
     number = int(raw)
     if number > 2147483647:
-        fail(f"{LABELS.get(key,key)} vượt giới hạn cho phép")
+        fail(f"{LABELS.get(key, key)} vượt giới hạn cho phép")
     return number
 
 
@@ -94,7 +94,7 @@ def score(data, key, required=True, maximum=4):
         ):
             raise ValueError
     except (InvalidOperation, ValueError, TypeError):
-        fail(f"{LABELS.get(key,key)} phải từ 0 đến {maximum}, tối đa 2 số thập phân")
+        fail(f"{LABELS.get(key, key)} phải từ 0 đến {maximum}, tối đa 2 số thập phân")
     return float(number)
 
 
@@ -103,13 +103,13 @@ def as_date(data, key, required=True, future=True):
     if raw is None:
         return None
     if not isinstance(raw, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", raw):
-        fail(f"{LABELS.get(key,key)} phải theo dạng YYYY-MM-DD")
+        fail(f"{LABELS.get(key, key)} phải theo dạng YYYY-MM-DD")
     try:
         day = date.fromisoformat(raw)
     except (ValueError, TypeError):
-        fail(f"{LABELS.get(key,key)} không hợp lệ")
+        fail(f"{LABELS.get(key, key)} không hợp lệ")
     if not future and day > date.today():
-        fail(f"{LABELS.get(key,key)} không được sau hôm nay")
+        fail(f"{LABELS.get(key, key)} không được sau hôm nay")
     return day
 
 
@@ -126,7 +126,7 @@ def school_year(raw):
 def completed_period(current=None):
     current = current or current_academic_period()
     start = int(current["NamHoc"][:4]) - (current["HocKy"] == 1)
-    return dict(NamHoc=f"{start}-{start+1}", HocKy=2 if current["HocKy"] == 1 else 1)
+    return dict(NamHoc=f"{start}-{start + 1}", HocKy=2 if current["HocKy"] == 1 else 1)
 
 
 def academic_grade(number):
@@ -231,10 +231,9 @@ def checked_result(data, latest=None):
 def account_details(data, creating=False):
     name = full_name(data)
     group = text(data, "MaNhom", 30)
-    if group not in ("canbo", "chiuy", "tochuc", "hocvien", "quantri"):
+    if group not in ("canbo", "pct", "tochuc", "quantri"):
         fail("Vai trò không hợp lệ")
-    unit = text(data, "PhamViDonVi", 40) if group in ("canbo", "chiuy") else None
-    student = student_code(text(data, "MaHV", 9)) if group == "hocvien" else None
+    unit = text(data, "PhamViDonVi", 40) if group == "canbo" else None
     password = data.get("MatKhau")
     if password in (None, "") and not creating:
         password = None
@@ -244,4 +243,4 @@ def account_details(data, creating=False):
         or not password.strip()
     ):
         fail("Mật khẩu cần từ 12 đến 200 ký tự")
-    return name, group, unit, student, password
+    return name, group, unit, password

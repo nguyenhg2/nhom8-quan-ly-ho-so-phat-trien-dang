@@ -11,7 +11,7 @@ from ..services.validation import account_details, text, school_year, as_int
 from ..services.security import password_hash
 from ..services.workflow import audit, fail, verify_audit, student_row
 from fastapi import APIRouter
-from .auth import csrf, role, session
+from .auth import STAFF_ROLES, csrf, role, session
 
 router = APIRouter()
 
@@ -130,18 +130,9 @@ def users(user: dict = Depends(session)):
         )
 
 
-def check_account_links(cursor, unit, student):
-    for column, value, label in [
-        ("DonVi", unit, "Đơn vị quản lý"),
-        ("MaHV", student, "Mã học viên"),
-    ]:
-        if (
-            value
-            and not cursor.execute(
-                f"SELECT 1 FROM HOCVIEN WHERE {column}=?", value
-            ).fetchone()
-        ):
-            fail(f"{label} không tồn tại")
+def check_account_unit(cursor, unit):
+    if unit and not cursor.execute("SELECT 1 FROM HOCVIEN WHERE DonVi=?", unit).fetchone():
+        fail("Đơn vị quản lý không tồn tại")
 
 
 @router.patch("/api/users/{identity}")
@@ -149,20 +140,19 @@ def edit_user(identity: int, data: dict, user: dict = Depends(csrf)):
     role(user, "quantri")
     if identity == user["Id"]:
         fail("Không thể tự sửa vai trò hoặc phạm vi của tài khoản đang đăng nhập")
-    name, group, unit, student, password = account_details(data)
+    name, group, unit, password = account_details(data)
     with transaction() as connection:
         cursor = connection.cursor()
         if not cursor.execute(
             "SELECT 1 FROM NGUOIDUNG WHERE Id=?", identity
         ).fetchone():
             fail("Không tìm thấy tài khoản", 404)
-        check_account_links(cursor, unit, student)
+        check_account_unit(cursor, unit)
         cursor.execute(
-            "UPDATE NGUOIDUNG SET HoTen=?,MaNhom=?,PhamViDonVi=?,MaHV=? WHERE Id=?",
+            "UPDATE NGUOIDUNG SET HoTen=?,MaNhom=?,PhamViDonVi=?,MaHV=NULL WHERE Id=?",
             name,
             group,
             unit,
-            student,
             identity,
         )
         if password:
@@ -180,16 +170,10 @@ def edit_user(identity: int, data: dict, user: dict = Depends(csrf)):
 def corrections(user: dict = Depends(session)):
     query = "SELECT r.Id,r.MaHV,r.BangDuLieu,r.KhoaBanGhi,r.TruongDuLieu,r.NoiDungDeNghi,r.LyDo,r.LyDoXuLy,r.TrangThai,r.NguoiYeuCau,r.NgayTao,r.NgayDuyet,h.HoTen,h.DonVi FROM YEUCAUDIEUCHINH r JOIN HOCVIEN h ON h.MaHV=r.MaHV WHERE r.LoaiYeuCau=N'Điều chỉnh'"
     params = []
-    if user["MaNhom"] == "hocvien":
-        query += " AND r.MaHV=?"
-        params.append(user["MaHV"])
-    elif user["MaNhom"] == "canbo":
+    if user["MaNhom"] == "canbo":
         query += " AND h.DonVi=? AND r.BangDuLieu IN (N'HOCVIEN',N'DSNGUON')"
         params.append(user["PhamViDonVi"])
-    elif user["MaNhom"] == "chiuy":
-        query += " AND h.DonVi=?"
-        params.append(user["PhamViDonVi"])
-    elif user["MaNhom"] != "tochuc":
+    elif user["MaNhom"] not in ("pct", "tochuc"):
         fail("Không có quyền xem yêu cầu", 403)
     query += " ORDER BY r.Id DESC"
     with connect() as connection:
@@ -198,7 +182,7 @@ def corrections(user: dict = Depends(session)):
 
 @router.get("/api/correction-targets")
 def correction_targets(student: str, user: dict = Depends(session)):
-    role(user, "hocvien", "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     with connect() as connection:
         cursor = connection.cursor()
         person = student_row(cursor, student, user)
@@ -214,18 +198,16 @@ def correction_targets(student: str, user: dict = Depends(session)):
 
 @router.post("/api/corrections")
 def request_correction(data: dict, user: dict = Depends(csrf)):
-    role(user, "hocvien", "canbo", "chiuy", "tochuc")
+    role(user, "canbo", "pct", "tochuc")
     from ..services.corrections import submit
 
-    if user["MaNhom"] == "hocvien" and not data.get("MaHV"):
-        data = {**data, "MaHV": user["MaHV"]}
     with transaction() as connection:
         return submit(connection.cursor(), data, user)
 
 
 @router.patch("/api/corrections/{identity}")
 def decide_correction(identity: int, data: dict, user: dict = Depends(csrf)):
-    role(user, "chiuy", "tochuc")
+    role(user, "pct", "tochuc")
     from ..services.corrections import decide
 
     with transaction() as connection:
@@ -240,22 +222,21 @@ def add_user(data: dict, user: dict = Depends(csrf)):
         fail(
             "Tên đăng nhập gồm 3–80 ký tự chữ, số, dấu chấm, gạch ngang hoặc gạch dưới"
         )
-    name, group, unit, student, password = account_details(data, creating=True)
+    name, group, unit, password = account_details(data, creating=True)
     with transaction() as connection:
         cursor = connection.cursor()
         if cursor.execute(
             "SELECT 1 FROM NGUOIDUNG WHERE TenDangNhap=?", username
         ).fetchone():
             fail("Tên đăng nhập đã tồn tại", 409)
-        check_account_links(cursor, unit, student)
+        check_account_unit(cursor, unit)
         cursor.execute(
-            "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi,MaHV) OUTPUT inserted.Id VALUES(?,?,?,?,?,?)",
+            "INSERT NGUOIDUNG(TenDangNhap,MatKhauHash,MaNhom,HoTen,PhamViDonVi) OUTPUT inserted.Id VALUES(?,?,?,?,?)",
             username,
             password_hash(password),
             group,
             name,
             unit,
-            student,
         )
         identity = cursor.fetchone()[0]
         audit(cursor, user, "CREATE", "NGUOIDUNG", str(identity))
@@ -272,6 +253,15 @@ def set_user_active(identity: int, data: dict, user: dict = Depends(csrf)):
         fail("Không thể tự vô hiệu hóa tài khoản đang dùng")
     with transaction() as connection:
         cursor = connection.cursor()
+        group = cursor.execute(
+            "SELECT MaNhom FROM NGUOIDUNG WHERE Id=?", identity
+        ).fetchval()
+        if group is None:
+            fail("Không tìm thấy tài khoản", 404)
+        if active and group not in STAFF_ROLES:
+            fail(
+                "Vai trò này đã ngừng sử dụng; hãy chọn vai trò cán bộ trước khi kích hoạt"
+            )
         cursor.execute(
             "UPDATE NGUOIDUNG SET HoatDong=? WHERE Id=?", int(active), identity
         )
