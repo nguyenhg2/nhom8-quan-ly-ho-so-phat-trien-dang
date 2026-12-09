@@ -62,7 +62,7 @@ STEPS = [
     {
         "code": "1.3",
         "title": "Xét danh sách nguồn",
-        "role": "pct",
+        "role": "chiuy",
         "fields": [
             field("DsNguonId", "Mã danh sách", "number"),
             field(

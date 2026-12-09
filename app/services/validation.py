@@ -35,6 +35,10 @@ LABELS = {
     "MatKhau": "Mật khẩu",
     "PhamViDonVi": "Đơn vị quản lý",
     "NoiDungDeNghi": "Giá trị đề nghị",
+    "HetHanTaiKhoan": "Ngày hết hạn tài khoản",
+    "NoiDung": "Nội dung đối chiếu",
+    "KetQua": "Kết quả",
+    "DsNguonId": "Danh sách nguồn",
 }
 
 
@@ -228,12 +232,19 @@ def checked_result(data, latest=None):
     return result
 
 
+USER_ROLES = ("canbo", "chiuy", "tochuc", "hocvien", "quantri", "kiemtra")
+
+
 def account_details(data, creating=False):
     name = full_name(data)
     group = text(data, "MaNhom", 30)
-    if group not in ("canbo", "pct", "tochuc", "quantri"):
+    if group not in USER_ROLES:
         fail("Vai trò không hợp lệ")
-    unit = text(data, "PhamViDonVi", 40) if group == "canbo" else None
+    unit = text(data, "PhamViDonVi", 40) if group in ("canbo", "chiuy") else None
+    student = student_code(text(data, "MaHV", 9)) if group == "hocvien" else None
+    expires = as_date(data, "HetHanTaiKhoan") if group == "kiemtra" else None
+    if expires and expires < date.today():
+        fail("Ngày hết hạn tài khoản không được trước hôm nay")
     password = data.get("MatKhau")
     if password in (None, "") and not creating:
         password = None
@@ -243,4 +254,4 @@ def account_details(data, creating=False):
         or not password.strip()
     ):
         fail("Mật khẩu cần từ 12 đến 200 ký tự")
-    return name, group, unit, password
+    return name, group, unit, student, expires, password

@@ -29,7 +29,7 @@ def assess(cursor, year, user, unit=None, semester=1, end_period=None):
     if ending > limit:
         fail("Danh sách đang sử dụng kết quả của học kỳ chưa kết thúc")
     periods = period_window(*ending)
-    if user["MaNhom"] == "canbo":
+    if user["MaNhom"] in ("canbo", "chiuy"):
         unit = user["PhamViDonVi"]
     criteria = one_row(
         cursor.execute(
@@ -178,7 +178,7 @@ def _pct(part: int, total: int) -> float:
 
 def build_report_data(cursor, year, user, unit=None, semester=1):
     result = assess(cursor, year, user, unit, semester)
-    scoped_unit = user["PhamViDonVi"] if user["MaNhom"] == "canbo" else unit
+    scoped_unit = user["PhamViDonVi"] if user["MaNhom"] in ("canbo", "chiuy") else unit
     today = date.today().isoformat()
     criteria = result["criteria"]
     items = result["items"]

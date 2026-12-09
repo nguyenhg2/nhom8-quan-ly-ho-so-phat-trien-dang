@@ -186,7 +186,7 @@ def check_approval(page, playwright):
     identity = None
     try:
         csrf = api.post(
-            "/api/login", data=dict(username="canbo259", password="Demo@12345")
+            "/api/login", data=dict(username="canbo1", password="Demo@12345")
         ).json()["csrf"]
         year = page.evaluate("queryYear()")
         candidates = api.get("/api/candidates?year=" + year).json()["items"]
@@ -287,7 +287,14 @@ def run():
     errors = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=str(EDGE))
-        for username in ("canbo1", "pct1", "tochuc1", "admin"):
+        for username in (
+            "canbo1",
+            "chiuy1",
+            "tochuc1",
+            "hocvien1",
+            "admin",
+            "kiemtra1",
+        ):
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on(
@@ -306,11 +313,19 @@ def run():
                 "events",
                 "plans",
             }
-            expected = (
-                {"account", "students", "audit"}
-                if username == "admin"
-                else {"account", "students", "sources", "reports", "privacy"}
-            )
+            expected = {
+                "admin": {"account", "students", "audit"},
+                "hocvien1": {"account", "students", "privacy"},
+                "kiemtra1": {"account", "students", "inspections", "audit"},
+                "tochuc1": {
+                    "account",
+                    "students",
+                    "sources",
+                    "reports",
+                    "privacy",
+                    "inspections",
+                },
+            }.get(username, {"account", "students", "sources", "reports", "privacy"})
             assert set(names) == expected
             for name in names:
                 page.locator(f".nav-link[data-page={name}]").click()
@@ -546,16 +561,17 @@ def run():
                     form.locator("[name=NoiDungDeNghi]").get_attribute("type") == "date"
                 )
                 page.keyboard.press("Escape")
-            if username == "pct1":
-                assert page.locator("#user-role").inner_text() == "Phòng CT"
-                check_roster_filters(page)
+            if username == "chiuy1":
+                assert page.locator("#user-role").inner_text() == "Chi ủy"
+                page.locator(".nav-link[data-page=students]").click()
+                page.locator("[data-paged=students]").wait_for()
                 assert (
                     page.locator(
                         '[data-action^="student:"], [data-action^="delete:students:"]'
                     ).count()
                     == 0
                 )
-                assert page.locator("[name=unit] option").count() == 18
+                assert page.locator("[name=unit] option").count() == 2
                 check_approval(page, p)
             if username == "tochuc1":
                 check_roster_filters(page)
@@ -578,15 +594,20 @@ def run():
                 page.locator('[data-action="user:new"]').click()
                 form = page.locator("#modal-form")
                 form.locator("[name=PhamViDonVi]").wait_for(state="visible")
-                assert form.locator("[name=MaHV]").count() == 0
+                assert form.locator("[name=MaHV]").is_hidden()
                 assert form.locator("[name=MaNhom] option").evaluate_all(
                     "(xs)=>xs.map(x=>x.value).filter(Boolean)"
-                ) == ["canbo", "pct", "tochuc", "quantri"]
-                form.locator("[name=MaNhom]").select_option("pct")
-                assert form.locator("[name=PhamViDonVi]").is_hidden()
-                form.locator("[name=MaNhom]").select_option("canbo")
+                ) == ["canbo", "chiuy", "tochuc", "hocvien", "quantri", "kiemtra"]
+                form.locator("[name=MaNhom]").select_option("chiuy")
                 assert form.locator("[name=PhamViDonVi]").is_visible()
-                assert form.locator("[name=PhamViDonVi]").evaluate("(x)=>x.required")
+                form.locator("[name=MaNhom]").select_option("hocvien")
+                assert form.locator("[name=MaHV]").is_visible()
+                assert form.locator("[name=MaHV]").evaluate("(x)=>x.required")
+                assert form.locator("[name=PhamViDonVi]").is_hidden()
+                form.locator("[name=MaNhom]").select_option("kiemtra")
+                assert form.locator("[name=HetHanTaiKhoan]").is_visible()
+                assert form.locator("[name=HetHanTaiKhoan]").evaluate("(x)=>x.required")
+                assert form.locator("[name=MaHV]").is_hidden()
                 page.keyboard.press("Escape")
                 page.locator(".nav-link[data-page=students]").click()
                 page.locator("[data-paged=students]").wait_for()
@@ -621,11 +642,71 @@ def run():
                 page.wait_for_function(
                     "document.querySelectorAll('dialog[open]').length===0"
                 )
+            if username == "hocvien1":
+                page.locator(".nav-link[data-page=students]").click()
+                page.get_by_role(
+                    "heading", name="Thông tin của tôi", exact=True
+                ).wait_for()
+                page.get_by_role(
+                    "heading", name="Tiến trình hồ sơ", exact=True
+                ).wait_for()
+                assert len(page.request.get(BASE + "/api/students").json()) == 1
+                assert (
+                    page.locator(
+                        '[data-action^="student:"], [data-action^="delete:students:"]'
+                    ).count()
+                    == 0
+                )
+                page.locator('[data-action="results:202301201"]').click()
+                page.get_by_role("dialog").wait_for()
+                assert (
+                    page.locator(
+                        '[data-action^="result:"], [data-action^="delete:results:"], [data-action^="step:1.1"]'
+                    ).count()
+                    == 0
+                )
+                page.keyboard.press("Escape")
+                page.get_by_role(
+                    "button", name="Gửi yêu cầu điều chỉnh", exact=True
+                ).click()
+                form = page.locator("#modal-form")
+                assert form.locator("select[name=MaHV]").count() == 0
+                assert form.locator("[name=MaHV]").input_value() == "202301201"
+                form.locator("[name=target]").select_option("student:202301201:Lop")
+                assert form.locator("select[name=NoiDungDeNghi]").is_visible()
+                page.keyboard.press("Escape")
+            if username == "kiemtra1":
+                page.locator(".nav-link[data-page=inspections]").click()
+                page.locator('[data-action^="inspection:"]').first.wait_for()
+                sources = page.request.get(BASE + "/api/source-lists").json()
+                assert sources and all(x["TrangThaiDuyet"] == 3 for x in sources)
+                page.locator('[data-action^="inspection:"]').first.click()
+                form = page.locator("#modal-form")
+                assert form.locator("[name=DsNguonId]").is_hidden()
+                assert form.locator("select[name=DsNguonId]").count() == 0
+                form.locator("[name=KetQua]").select_option("Khớp dữ liệu")
+                form.get_by_role("button", name="Lưu", exact=True).click()
+                assert form.locator("[name=NoiDung]").evaluate("(x)=>!x.validity.valid")
+                assert (
+                    form.locator("[name=NoiDung]").get_attribute("maxlength") == "1000"
+                )
+                page.keyboard.press("Escape")
+                page.locator(".nav-link[data-page=audit]").click()
+                page.locator("tr").filter(has_text="admin").get_by_role(
+                    "button", name="Nhật ký", exact=True
+                ).click()
+                page.locator('[data-action^="audit-session:"]').first.click()
+                page.wait_for_function(
+                    "document.querySelectorAll('dialog[open]').length===2"
+                )
+                page.keyboard.press("Escape")
+                page.keyboard.press("Escape")
+            print(f"Browser role passed: {username}", flush=True)
             page.close()
         check_years_follow_selected_student(browser)
         assert not errors, errors
         browser.close()
-    print("Six-module browser checks passed")
+    print("Six-role browser checks passed")
 
 
 if __name__ == "__main__":

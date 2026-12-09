@@ -19,11 +19,10 @@ from ..services.security import (
 )
 from ..models.steps import STEP_BY_CODE, STEPS
 from ..services.workflow import audit, fail
-from ..services.validation import completed_period
+from ..services.validation import USER_ROLES, completed_period
 from fastapi import APIRouter
 
 router = APIRouter()
-STAFF_ROLES = ("canbo", "pct", "tochuc", "quantri")
 
 
 class LoginBody(BaseModel):
@@ -40,6 +39,20 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def account_active(user):
+    if not user or not user["HoatDong"] or user["MaNhom"] not in USER_ROLES:
+        return False
+    if user["MaNhom"] in ("canbo", "chiuy") and not user["PhamViDonVi"]:
+        return False
+    if user["MaNhom"] == "hocvien" and not user["MaHV"]:
+        return False
+    return user["MaNhom"] != "kiemtra" or bool(
+        user["HetHanTaiKhoan"]
+        and user["HetHanTaiKhoan"]
+        >= (now_utc() + timedelta(hours=7)).date().isoformat()
+    )
+
+
 def session(request: Request) -> dict:
     token = request.cookies.get("httt_session")
     if not token:
@@ -47,13 +60,13 @@ def session(request: Request) -> dict:
     with connect() as connection:
         user = one_row(
             connection.cursor().execute(
-                "SELECT u.Id,u.TenDangNhap,u.MaNhom,u.HoTen,u.PhamViDonVi,u.HoatDong,u.PhaiDoiMatKhau,s.CsrfToken,s.TokenHash AS PhienId "
+                "SELECT u.Id,u.TenDangNhap,u.MaNhom,u.HoTen,u.PhamViDonVi,u.MaHV,u.HetHanTaiKhoan,u.HoatDong,u.PhaiDoiMatKhau,s.CsrfToken,s.TokenHash AS PhienId "
                 "FROM PHIENDANGNHAP s JOIN NGUOIDUNG u ON u.Id=s.NguoiDungId "
                 "WHERE s.TokenHash=? AND s.HetHan>SYSUTCDATETIME()",
                 token_hash(token),
             )
         )
-    if not user or not user["HoatDong"] or user["MaNhom"] not in STAFF_ROLES:
+    if not account_active(user):
         fail("Phiên đăng nhập đã hết hạn", 401)
     return user
 
@@ -76,7 +89,7 @@ def login(body: LoginBody, response: Response, request: Request):
         cursor = connection.cursor()
         account = one_row(
             cursor.execute(
-                "SELECT Id,TenDangNhap,MatKhauHash,SaiLienTiep,KhoaDen,HoatDong,MaNhom,HoTen,PhamViDonVi,PhaiDoiMatKhau "
+                "SELECT Id,TenDangNhap,MatKhauHash,SaiLienTiep,KhoaDen,HoatDong,MaNhom,HoTen,PhamViDonVi,MaHV,HetHanTaiKhoan,PhaiDoiMatKhau "
                 "FROM NGUOIDUNG WITH (UPDLOCK) WHERE TenDangNhap=?",
                 username,
             )
@@ -87,9 +100,7 @@ def login(body: LoginBody, response: Response, request: Request):
             and datetime.fromisoformat(account["KhoaDen"]) > now_utc()
         )
         valid = bool(
-            account
-            and account["HoatDong"]
-            and account["MaNhom"] in STAFF_ROLES
+            account_active(account)
             and not locked
             and verify_password(body.password, account["MatKhauHash"])
         )
@@ -160,6 +171,8 @@ def public_user(user: dict) -> dict:
             "MaNhom",
             "HoTen",
             "PhamViDonVi",
+            "MaHV",
+            "HetHanTaiKhoan",
             "PhaiDoiMatKhau",
         )
     }

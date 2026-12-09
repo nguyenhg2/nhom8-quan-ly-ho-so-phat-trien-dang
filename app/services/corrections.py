@@ -18,7 +18,7 @@ from .validation import (
 TABLES = {
     "HOCVIEN": {
         "key": "MaHV",
-        "approver": "pct",
+        "approver": "tochuc",
         "fields": {
             "HoTen": ("text", 100),
             "Lop": ("text", 40),
@@ -28,7 +28,7 @@ TABLES = {
     },
     "DSNGUON": {
         "key": "Id",
-        "approver": "pct",
+        "approver": "tochuc",
         "fields": {"TenDot": ("text", 100), "YKien": ("text", 500)},
     },
 }
@@ -117,7 +117,7 @@ def submit(cursor, data: dict, user: dict) -> dict:
         reason,
         str(old) if old is not None else None,
         user["Id"],
-        "Cán bộ",
+        "Học viên" if user["MaNhom"] == "hocvien" else "Cán bộ",
     )
     identity = cursor.fetchone()[0]
     audit(

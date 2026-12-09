@@ -1,6 +1,6 @@
 # Quản lý nguồn phát triển Đảng · Nhóm 8
 
-FastAPI, SQL Server 2022, JavaScript thuần. Phạm vi thống nhất gồm **6 mô đun**:
+FastAPI, SQL Server 2022, JavaScript thuần. Các mô đun của ứng dụng:
 
 | Mô đun | Chức năng |
 |---|---|
@@ -9,13 +9,14 @@ FastAPI, SQL Server 2022, JavaScript thuần. Phạm vi thống nhất gồm **6
 | Nguồn phát triển Đảng | Tiêu chí, chỉ tiêu năm học, gợi ý có lý do, lập/sửa/xóa danh sách chưa duyệt, xét duyệt, ghi nhận bồi dưỡng |
 | Báo cáo thống kê | Tổng hợp theo năm học/đơn vị, so sánh chỉ tiêu, in và xuất Excel (.xls) |
 | Nhật ký | Chọn tài khoản → phiên → thao tác, kiểm tra chuỗi băm, lịch sử đăng nhập |
-| Quyền riêng tư | Giới hạn theo đơn vị/cá nhân, mã hóa kỷ luật, yêu cầu điều chỉnh có người khác duyệt |
+| Yêu cầu điều chỉnh | Giới hạn theo đơn vị/cá nhân, mã hóa kỷ luật, yêu cầu điều chỉnh có người khác duyệt |
+| Kiểm tra, đối chiếu | Đọc danh sách đã thông qua, xem nhật ký và ghi kết quả đối chiếu độc lập với dữ liệu nguồn |
 
 Màn hình nguồn chia thành các tab Rà soát, Danh sách, Bồi dưỡng, Tiêu chí & chỉ tiêu. Kết quả học tập, đánh giá nguồn, thành viên danh sách, yêu cầu điều chỉnh và nhật ký mở trong popup. Có thể đóng bằng nút Đóng hoặc Escape; khi xem nhật ký một phiên, nút Quay lại trở về danh sách phiên. Form điều chỉnh chọn học viên/nội dung bằng tên, tự điền mã bản ghi. Form nhập CSV có nút tải tệp mẫu.
 
 Danh mục có lọc khóa/đơn vị, tìm trên toàn bộ dữ liệu và phân trang 25 người; sắp xếp áp dụng cho toàn bộ kết quả tìm kiếm. Popup chọn học viên có tìm theo mã/tên, đếm số đã chọn, chọn các dòng đang lọc và bỏ chọn.
 
-Nút nghiệp vụ chỉ hiện khi vai trò được cấp quyền tương ứng. Form bồi dưỡng chỉ chọn học viên đã trong nguồn và chưa có giấy chứng nhận. Khi xét danh sách, Phòng CT thấy tên đợt và học viên ngay trong popup; chọn yêu cầu điều chỉnh phải nhập lý do. Form tài khoản đổi các trường bắt buộc theo vai trò, có gợi ý đơn vị và danh sách học viên. Học viên sử dụng mục **Thông tin của tôi**.
+Nút nghiệp vụ chỉ hiện khi vai trò được cấp quyền tương ứng. Form bồi dưỡng chỉ chọn học viên đã trong nguồn và chưa có giấy chứng nhận. Khi xét danh sách, Chi ủy thấy tên đợt và học viên ngay trong popup; chọn yêu cầu điều chỉnh phải nhập lý do. Form tài khoản đổi các trường bắt buộc theo vai trò, có danh sách chọn đơn vị/học viên và ngày hết hạn cho tài khoản kiểm tra. Học viên sử dụng mục **Thông tin của tôi**.
 
 Năm học và học kỳ nhập kết quả là danh sách chọn theo từng học viên. Nếu admin đang mở HK1/2026-2027, học viên nhập ngũ 2023 chỉ chọn năm 2023-2024, 2024-2025, 2025-2026 (HK1 hoặc HK2). Khi admin mở HK2/2026-2027, được chọn thêm năm 2026-2027 nhưng chỉ có HK1. API và CSV cùng chặn kỳ chưa kết thúc. Bản ghi cũ của kỳ chưa kết thúc vẫn xem được và bị khóa sửa.
 
@@ -49,7 +50,7 @@ Cài bằng SQL thay cho ứng dụng tự tạo:
 sqlcmd -S . -E -b -f 65001 -v DatabaseName=HTTT_NguonDang_Demo4 -i db\install_demo.sql
 ```
 
-Bộ cài dừng nếu CSDL đã tồn tại. Chạy lệnh tại thư mục gốc dự án; `install_demo.sql` dùng chung `schema.sql`, `academic_period.sql`, `class_catalog.sql`, `demo_data.sql` và `staff_roles.sql` qua SQLCMD. Tái xuất dữ liệu demo sau khi sửa bộ sinh: `python -m scripts.export_demo_sql`.
+Bộ cài dừng nếu CSDL đã tồn tại. Chạy lệnh tại thư mục gốc dự án; `install_demo.sql` dùng chung `schema.sql`, `academic_period.sql`, `class_catalog.sql`, `inspections.sql`, `demo_data.sql` và `staff_roles.sql` qua SQLCMD. Tái xuất dữ liệu demo sau khi sửa bộ sinh: `python -m scripts.export_demo_sql`.
 
 ## Tài khoản demo
 
@@ -58,23 +59,28 @@ Mật khẩu chung: `Demo@12345`.
 | Tài khoản | Phạm vi |
 |---|---|
 | `canbo1` | Học viên, điểm và đề xuất nguồn Đại đội 159, Tiểu đoàn 1 |
-| `pct1` | Phòng CT: xem tất cả đơn vị; xét nguồn, tiêu chí/chỉ tiêu và yêu cầu điều chỉnh |
-| `tochuc1` | Lập tiêu chí/chỉ tiêu, xem nguồn và thống kê toàn hệ thống |
+| `chiuy1` | Chi ủy: xem và xét nguồn trong Đại đội 159, Tiểu đoàn 1 |
+| `tochuc1` | Ban Tổ chức – Phòng Chính trị: quản lý tiêu chí/chỉ tiêu, xử lý yêu cầu điều chỉnh, xem toàn Học viện |
+| `hocvien1` | Chỉ xem thông tin, kết quả, tiến trình của 202301201; gửi yêu cầu điều chỉnh |
 | `admin` | Xem danh mục cơ bản; quản lý tài khoản, phân quyền, học kỳ và nhật ký |
+| `kiemtra1` | Tra cứu học viên, xem danh sách đã thông qua và nhật ký; ghi kết quả đối chiếu |
 
-Có cán bộ cho tất cả đơn vị: `canbo158`, `canbo258`, `canbo359`…; riêng Đại đội 159 dùng `canbo1`, Hệ 3 dùng `canboh3`. Bộ demo có 20 tài khoản cán bộ/quản trị thuộc 4 vai trò, không cấp tài khoản học viên.
+Có cán bộ và chi ủy cho tất cả đơn vị: `canbo158`/`chiuy158`, `canbo258`/`chiuy258`…; riêng Đại đội 159 dùng `canbo1`/`chiuy1`, Hệ 3 dùng `canboh3`/`chiuyh3`. Học viên khóa khác có `hocvien58`, `hocvien60`, `hocvien61`. Bộ demo có 41 tài khoản thuộc đủ 6 vai trò.
 
-Chỉ cán bộ quản lý được thêm, sửa, xóa học viên và cập nhật kết quả trong đơn vị mình. Phòng CT và cán bộ tổ chức xem toàn Học viện; admin không cập nhật thông tin học viên và không duyệt thay nghiệp vụ. Phòng CT xét yêu cầu điều chỉnh theo quy trình, người duyệt phải khác người gửi.
+Chỉ cán bộ quản lý được thêm, sửa, xóa học viên và cập nhật kết quả trong đơn vị mình. Chi ủy xem và xét danh sách nguồn trong đơn vị. Cán bộ tổ chức xem toàn Học viện, quản lý và thông qua tiêu chí/chỉ tiêu, xử lý yêu cầu điều chỉnh; người duyệt điều chỉnh phải khác người gửi. Admin quản lý hệ thống và không duyệt thay nghiệp vụ. Học viên không tự sửa thông tin gốc; dữ liệu và yêu cầu điều chỉnh luôn gắn đúng mã học viên của phiên đăng nhập.
 
-Khi cập nhật CSDL đang dùng, `staff_roles.sql` tự chuyển vai trò Chi ủy sang Phòng CT, bỏ giới hạn đơn vị và giữ các quyền đã cấp/thu hồi. Tài khoản demo `chiuy1` đổi tên thành `pct1` nếu tên mới chưa tồn tại, giữ nguyên mã tài khoản và mật khẩu. Tài khoản học viên cũ bị vô hiệu hóa, thu hồi phiên đăng nhập; dữ liệu và nhật ký cũ được giữ lại. Muốn tái sử dụng tài khoản cũ phải chọn một vai trò cán bộ/quản trị hợp lệ trước khi kích hoạt.
+Tài khoản kiểm tra phải có ngày hết hạn; hết hạn chặn cả đăng nhập mới và phiên đang mở. Tài khoản demo `kiemtra1` có hiệu lực 30 ngày từ khi cài đặt/nâng cấp. Kết quả đối chiếu chỉ ghi cho danh sách đã thông qua, lưu riêng cùng người kiểm tra và thời gian; không sửa dữ liệu nguồn. Chức năng này và nhật ký có kiểm tra quyền ở API.
+
+Khi cập nhật bản từng dùng vai trò Phòng CT riêng (`pct`), `staff_roles.sql` khôi phục Chi ủy theo đơn vị của tài khoản cán bộ tương ứng, đổi `pct1` về `chiuy1`, giữ nguyên mã tài khoản/mật khẩu và các quyền đã cấp/thu hồi. Tài khoản không xác định được đơn vị bị khóa để admin chọn phạm vi. Bốn tài khoản học viên demo bị khóa ở bản trước được khôi phục một lần; lần khởi động sau giữ nguyên trạng thái khóa do admin chọn. Dữ liệu học viên và lịch sử thao tác được giữ nguyên.
 
 Demo nhanh:
 
 1. `canbo1` → **Nguồn phát triển Đảng**, năm `2026-2027`, học kỳ 1: chỉ tiêu 12, trong nguồn 3, còn thiếu 9; mã `202301210` có điểm giảm hơn 0,5.
 2. Chọn **Đạt, chưa vào nguồn**, đánh dấu học viên → **Lập danh sách đã chọn** → nhập tên đợt và lưu.
-3. `pct1` → **Xét duyệt** danh sách: thông qua hoặc yêu cầu điều chỉnh kèm lý do. Bản thông qua bị khóa.
+3. `chiuy1` → **Xét duyệt** danh sách: thông qua hoặc yêu cầu điều chỉnh kèm lý do. Bản thông qua bị khóa.
 4. `canbo1` ghi nhận bồi dưỡng, xem báo cáo và xuất Excel (.xls).
-5. `canbo1` gửi yêu cầu điều chỉnh, `pct1` xét duyệt; `admin` xem nhật ký theo tài khoản/phiên.
+5. `hocvien1` xem hồ sơ của mình, gửi yêu cầu điều chỉnh; `tochuc1` xử lý theo giấy tờ đối chiếu.
+6. `kiemtra1` → **Kiểm tra, đối chiếu**, chọn danh sách đã thông qua → **Ghi đối chiếu**; xem **Nhật ký** theo tài khoản/phiên. `admin` tạo tài khoản kiểm tra và chọn ngày hết hạn.
 
 Người và mã đều giả lập. Mã HV có 9 chữ số bắt đầu bằng `202`; demo K58–K61 dùng tiền tố 2022–2025. Đơn vị theo ví dụ người dùng: đại đội 158–161 thuộc Tiểu đoàn 1, 258–261 thuộc Tiểu đoàn 2, tương tự Tiểu đoàn 3–4; Hệ 3 có lớp DKNN. Các tên dùng minh họa, không khẳng định biên chế hiện hành.
 
@@ -90,7 +96,7 @@ Trong CSV và API, cột `DiemTB` là kết quả học tập, `DiemChiHuy` là 
 
 Khi khởi động với CSDL bản trước đang giới hạn cả hai ở thang 4, ứng dụng tự nâng riêng đánh giá 508 và ngưỡng tương ứng lên thang 10 bằng hệ số 2,5, thực hiện một lần trong giao dịch. Kết quả học tập giữ nguyên.
 
-Số có thể bổ sung là số nhỏ hơn giữa số thiếu chỉ tiêu và số đạt chưa vào nguồn. Cán bộ chọn danh sách, Phòng CT quyết định. Máy chủ kiểm tra lại khi tạo, sửa và xét thông qua. Đơn vị chưa có chỉ tiêu đã duyệt hiện chỉ tiêu 0.
+Số có thể bổ sung là số nhỏ hơn giữa số thiếu chỉ tiêu và số đạt chưa vào nguồn. Cán bộ chọn danh sách, Chi ủy quyết định. Máy chủ kiểm tra lại khi tạo, sửa và xét thông qua. Đơn vị chưa có chỉ tiêu đã duyệt hiện chỉ tiêu 0.
 
 ## MVC
 

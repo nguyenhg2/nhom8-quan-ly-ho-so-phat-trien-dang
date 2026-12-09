@@ -46,9 +46,11 @@ const dateTimeText = (value) =>
     : "—";
 const roleName = {
   canbo: "Cán bộ quản lý",
-  pct: "Phòng CT",
+  chiuy: "Chi ủy",
   tochuc: "Cán bộ tổ chức",
+  hocvien: "Học viên",
   quantri: "Quản trị",
+  kiemtra: "Cán bộ kiểm tra",
 };
 const statusName = { 0: "Chờ xét", 2: "Cần điều chỉnh", 3: "Đã thông qua" };
 const navItems = [
@@ -56,22 +58,23 @@ const navItems = [
     "account",
     "Tài khoản",
     "●",
-    ["canbo", "pct", "tochuc", "quantri"],
+    ["canbo", "chiuy", "tochuc", "hocvien", "quantri", "kiemtra"],
   ],
   [
     "students",
     "Danh mục học viên",
     "♙",
-    ["canbo", "pct", "tochuc", "quantri"],
+    ["canbo", "chiuy", "tochuc", "hocvien", "quantri", "kiemtra"],
   ],
-  ["sources", "Nguồn phát triển Đảng", "◇", ["canbo", "pct", "tochuc"]],
-  ["reports", "Báo cáo thống kê", "▥", ["canbo", "pct", "tochuc"]],
-  ["audit", "Nhật ký", "▤", ["quantri"]],
+  ["sources", "Nguồn phát triển Đảng", "◇", ["canbo", "chiuy", "tochuc"]],
+  ["reports", "Báo cáo thống kê", "▥", ["canbo", "chiuy", "tochuc"]],
+  ["inspections", "Kiểm tra, đối chiếu", "▣", ["kiemtra", "tochuc"]],
+  ["audit", "Nhật ký", "▤", ["quantri", "kiemtra"]],
   [
     "privacy",
     "Yêu cầu điều chỉnh",
     "✦",
-    ["canbo", "pct", "tochuc"],
+    ["canbo", "chiuy", "tochuc", "hocvien"],
   ],
 ];
 
@@ -140,7 +143,8 @@ function showApp(user, csrf) {
   renderNav();
   navigate("account");
 }
-const pageLabel = (id) => navItems.find((item) => item[0] === id)?.[1] || id;
+const pageLabel = (id) => id === "students" && state.user.MaNhom === "hocvien"
+  ? "Thông tin của tôi" : navItems.find((item) => item[0] === id)?.[1] || id;
 function renderNav() {
   const nav = $("#nav");
   nav.innerHTML = navItems
@@ -199,6 +203,7 @@ async function renderPage() {
       reports: renderReports,
       audit: renderAudit,
       privacy: renderPrivacy,
+      inspections: renderInspections,
     }[state.page] || renderAccount
   )();
 }

@@ -70,6 +70,7 @@ const auditLabels = {
   DECIDE_CORRECTION: "Xử lý yêu cầu điều chỉnh",
   PERMISSION: "Phân quyền",
   APPROVE: "Thông qua",
+  INSPECT: "Ghi kết quả đối chiếu",
   1.1: "Cập nhật kết quả học tập",
   1.2: "Lập danh sách nguồn",
   1.3: "Xét danh sách nguồn",
@@ -100,6 +101,7 @@ const inputLimits = {
   Email: { maxlength: 150 },
   DonVi: { maxlength: 40 },
   PhamViDonVi: { maxlength: 40 },
+  NoiDung: { maxlength: 1000 },
   TenDot: { maxlength: 100 },
   TenKeHoach: { maxlength: 100 },
   NamHoc: { pattern: "20[0-9]{2}-20[0-9]{2}", maxlength: 9 },
@@ -136,7 +138,7 @@ const correctionFields = {
   KhoaHoc: "Khóa học",
   NgaySinh: "Ngày sinh",
   TenDot: "Tên đợt",
-  YKien: "Ý kiến Phòng CT",
+  YKien: "Ý kiến Chi ủy",
 };
 const correctionFieldName = (key) => correctionFields[key] || key;
 function showCandidate(code) {
@@ -206,7 +208,7 @@ function showSource(id) {
       ],
       ["Ngày lập", dateText(x.NgayLap)],
       ["Trạng thái", statusName[x.TrangThaiDuyet]],
-      ["Ý kiến Phòng CT", x.YKien || "—"],
+      ["Ý kiến Chi ủy", x.YKien || "—"],
     ]) +
       sourceMemberTable(x) +
       `<p><a class="button" href="/api/source-lists/${x.Id}/print" target="_blank" rel="noopener">In danh sách</a></p>`,
@@ -224,7 +226,7 @@ function showCorrection(id, existing = null) {
       ["Ngày gửi", dateTimeText(x.NgayTao)],
       ["Lý do xử lý", x.LyDoXuLy || "—"],
     ]) +
-    (can("pct") &&
+    (can("tochuc") &&
     x.TrangThai === "Chờ duyệt" &&
     x.NguoiYeuCau !== state.user.Id
       ? button("Xử lý yêu cầu", `correction:${id}`, "primary")
@@ -310,6 +312,7 @@ function changeTablePage(key, page) {
     .forEach((x) => (x.checked = state.cache.selectedCandidates.has(x.value)));
 }
 async function renderStudents() {
+  if (can("hocvien")) return renderMyProfile();
   const query = new URLSearchParams({
     q: state.cache.search || "",
     cohort: state.cache.cohort || "",
@@ -342,12 +345,27 @@ async function renderStudents() {
           ? button("Sửa", `student:${x.MaHV}`) +
             button("Xóa", `delete:students:${x.MaHV}`)
           : "") +
-          (can("canbo", "pct", "tochuc")
+          (can("canbo", "chiuy", "tochuc", "kiemtra")
             ? button("Kết quả", `results:${x.MaHV}`)
             : ""),
       ]),
       "students",
     );
+}
+async function renderMyProfile() {
+  const data = await api("/api/my-profile");
+  const x = data.student;
+  state.cache.students = [x];
+  $("#content").innerHTML = heading("Thông tin của tôi",
+    button("Kết quả học tập", `results:${x.MaHV}`) + button("Gửi yêu cầu điều chỉnh", "correction")) +
+    `<section class="card section-card">${detailList([
+      ["Mã học viên", x.MaHV], ["Họ tên", x.HoTen], ["Ngày sinh", dateText(x.NgaySinh)],
+      ["Đơn vị", x.DonVi], ["Lớp", x.Lop], ["Khóa", x.KhoaHoc], ["Email", x.Email || "—"],
+    ])}</section><section class="card section-card"><h2>Tiến trình hồ sơ</h2><p>${esc(data.progress)}</p>` +
+    (data.sources.length ? table(["Đợt xét nguồn", "Năm học", "Ngày thông qua"],
+      data.sources.map((s) => [esc(s.TenDot), esc(s.NamHoc), dateText(s.NgayDuyet)])) : "") +
+    (data.certificate ? detailList([["Giấy chứng nhận", data.certificate.SoGiay], ["Ngày cấp", dateText(data.certificate.NgayCap)]]) : "") +
+    "</section>";
 }
 async function showResults(code, existing = null) {
   const rows = await api(`/api/students/${code}/results`);
@@ -528,14 +546,9 @@ function selectSourceTab(name) {
   });
 }
 function configActions(type, x) {
-  return x.TrangThaiDuyet === 3
-    ? ""
-    : can("tochuc")
-      ? button("Sửa", `${type === "plans" ? "plan" : "criteria"}:${x.Id}`) +
-        button("Xóa", `delete:${type}:${x.Id}`)
-      : can("pct")
-        ? button("Thông qua", `approve:${type}:${x.Id}`)
-        : "";
+  if (x.TrangThaiDuyet === 3 || !can("tochuc")) return "";
+  return button("Sửa", `${type === "plans" ? "plan" : "criteria"}:${x.Id}`) +
+    button("Xóa", `delete:${type}:${x.Id}`) + button("Thông qua", `approve:${type}:${x.Id}`);
 }
 function fillCandidates(filter = state.cache.candidateFilter || "all") {
   state.cache.candidateFilter = filter;
@@ -727,7 +740,7 @@ async function renderReports() {
         "Số HV",
         "Trạng thái",
         "Ngày duyệt",
-        "Ý kiến Phòng CT",
+        "Ý kiến Chi ủy",
       ],
       data.source_lists.map((x, i) => [
         i + 1,
@@ -754,7 +767,7 @@ async function renderReports() {
 }
 async function renderAudit() {
   const [users, check, logins] = await Promise.all([
-    api("/api/users"),
+    api("/api/audit/users"),
     api("/api/audit/verify"),
     api("/api/logins"),
   ]);
@@ -788,7 +801,7 @@ async function renderAccount() {
       "Đăng nhập - Tài khoản",
       button("Đổi mật khẩu", "password") + button("Đăng xuất", "logout"),
     ) +
-    `<div class="card section-card">${esc(state.user.HoTen)} · ${esc(roleName[state.user.MaNhom])} · ${esc(state.user.PhamViDonVi || "Toàn hệ thống")}</div>`;
+    `<div class="card section-card">${esc(state.user.HoTen)} · ${esc(roleName[state.user.MaNhom])} · ${esc(can("hocvien") ? state.user.MaHV : state.user.PhamViDonVi || "Toàn hệ thống")}${state.user.HetHanTaiKhoan ? ` · Hết hạn: ${dateText(state.user.HetHanTaiKhoan)}` : ""}</div>`;
   if (!can("quantri")) return;
   const [users, rights, period] = await Promise.all([
     api("/api/users"),
@@ -801,12 +814,12 @@ async function renderAccount() {
     "<h2>Tài khoản</h2>" +
     button("Tạo tài khoản", "user:new") +
     table(
-      ["Tài khoản", "Họ tên", "Vai trò", "Đơn vị", "Trạng thái", ""],
+      ["Tài khoản", "Họ tên", "Vai trò", "Phạm vi", "Trạng thái", ""],
       users.map((x) => [
         esc(x.TenDangNhap),
         esc(x.HoTen),
         esc(roleName[x.MaNhom] || "Vai trò đã ngừng sử dụng"),
-        esc(x.PhamViDonVi),
+        esc(x.MaHV || x.PhamViDonVi || (x.HetHanTaiKhoan ? `Hết hạn: ${dateText(x.HetHanTaiKhoan)}` : "Toàn hệ thống")),
         x.HoatDong ? "Hoạt động" : "Đã khóa",
         x.Id !== state.user.Id
           ? button("Sửa", `user:${x.Id}`) +
@@ -853,4 +866,23 @@ async function renderPrivacy() {
         button("Chi tiết", `correction-detail:${x.Id}`),
       ]),
     );
+}
+
+async function renderInspections() {
+  const [sources, notes, students] = await Promise.all([
+    api("/api/source-lists"), api("/api/inspections"), api("/api/students"),
+  ]);
+  Object.assign(state.cache, { sources, inspections: notes, students });
+  $("#content").innerHTML = heading("Kiểm tra, đối chiếu") +
+    "<h2>Danh sách đã thông qua</h2>" +
+    table(["Đợt xét", "Đơn vị", "Năm học", "Số học viên", ""],
+      sources.filter((x) => x.TrangThaiDuyet === 3).map((x) => [
+        esc(x.TenDot), esc(x.DonVi), esc(x.NamHoc), x.SoHocVien,
+        button("Chi tiết", `source-detail:${x.Id}`) +
+        (can("kiemtra") ? button("Ghi đối chiếu", `inspection:${x.Id}`) : ""),
+      ])) + "<h2>Kết quả đối chiếu</h2>" +
+    table(["Đợt xét", "Người kiểm tra", "Kết quả", "Ngày ghi", ""], notes.map((x) => [
+      esc(x.TenDot), esc(x.NguoiKiemTra), esc(x.KetQua), dateTimeText(x.NgayTao),
+      button("Chi tiết", `inspection-detail:${x.Id}`),
+    ]));
 }

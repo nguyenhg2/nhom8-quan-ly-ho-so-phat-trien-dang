@@ -402,6 +402,21 @@ async function openStep(code, extra = {}) {
 }
 async function handleAction(action) {
   const [name, id, arg] = action.split(":");
+  if (name === "inspection-detail") {
+    const x = state.cache.inspections.find((x) => String(x.Id) === id);
+    return details("Kết quả đối chiếu", detailList([
+      ["Đợt xét", x.TenDot], ["Đơn vị", x.DonVi], ["Người kiểm tra", x.NguoiKiemTra],
+      ["Ngày ghi", dateTimeText(x.NgayTao)], ["Kết quả", x.KetQua], ["Nội dung", x.NoiDung],
+    ]));
+  }
+  if (name === "inspection") {
+    const x = state.cache.sources.find((x) => String(x.Id) === id);
+    return form(`Đối chiếu · ${x.TenDot}`, [
+      field("DsNguonId", "Mã danh sách", "hidden", id),
+      field("KetQua", "Kết quả", "select", "", true, ["Khớp dữ liệu", "Có sai lệch"]),
+      field("NoiDung", "Nội dung đối chiếu", "textarea"),
+    ], "/api/inspections");
+  }
   if (name === "print") return window.print();
   if (name === "page") return changeTablePage(id, arg);
   if (name === "picker") {
@@ -665,7 +680,7 @@ async function handleAction(action) {
   }
   if (name === "user") {
     const x = state.cache.users.find((x) => String(x.Id) === id) || {};
-    const units = await api("/api/units");
+    const [units, students] = await Promise.all([api("/api/units"), api("/api/students")]);
     const dialog = form(
       id === "new" ? "Tạo tài khoản" : `Sửa tài khoản · ${x.TenDangNhap}`,
       [
@@ -682,6 +697,8 @@ async function handleAction(action) {
         field(
           "PhamViDonVi", "Đơn vị quản lý", "select", x.PhamViDonVi, false, units,
         ),
+        field("MaHV", "Học viên", "select", x.MaHV, false, studentOptions(students)),
+        field("HetHanTaiKhoan", "Ngày hết hạn tài khoản", "date", x.HetHanTaiKhoan, false),
         field(
           "MatKhau",
           "Mật khẩu mới (ít nhất 12 ký tự)",
@@ -695,12 +712,17 @@ async function handleAction(action) {
     );
     const updateFields = () => {
       const group = dialog.querySelector("[name=MaNhom]").value;
-      const input = dialog.querySelector("[name=PhamViDonVi]");
-      const scoped = group === "canbo";
-      input.closest(".field").hidden = !scoped;
-      input.disabled = !scoped;
-      input.required = scoped;
+      for (const [name, visible] of [
+        ["PhamViDonVi", ["canbo", "chiuy"].includes(group)],
+        ["MaHV", group === "hocvien"], ["HetHanTaiKhoan", group === "kiemtra"],
+      ]) {
+        const input = dialog.querySelector(`[name=${name}]`);
+        input.closest(".field").hidden = !visible;
+        input.disabled = !visible;
+        input.required = visible;
+      }
     };
+    dialog.querySelector("[name=HetHanTaiKhoan]").min = localToday();
     dialog.querySelector("[name=MaNhom]").onchange = updateFields;
     updateFields();
     return;
@@ -840,7 +862,7 @@ async function openCorrectionForm() {
       field(
         "MaHV",
         "Học viên",
-        "select",
+        can("hocvien") ? "hidden" : "select",
         students[0]?.MaHV || "",
         true,
         studentOptions(students),

@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .controllers import admin, auth, catalog, planning
+from .controllers import admin, auth, catalog, inspections, planning
 from .config import ROOT
 from .repositories.database import init_db
 
@@ -24,6 +24,7 @@ app.include_router(auth.router)
 app.include_router(catalog.router)
 app.include_router(planning.router)
 app.include_router(admin.router)
+app.include_router(inspections.router)
 
 
 @app.get("/")
